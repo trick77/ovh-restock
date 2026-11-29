@@ -18,8 +18,8 @@ services:
     # BACKEND_* reach the container as they are; BACKEND_NOTIFY_URLS holds the SMTP password.
     env_file: .env
     environment:
-      # The host's zone, from .env (TZ there), else Europe/Berlin.
-      TZ: ${TZ:-Europe/Berlin}
+      # The host's zone, from TIMEZONE in .env (the container's TZ).
+      TZ: ${TIMEZONE}
     healthcheck:
       # Exec form: distroless has no shell.
       test: ["CMD", "/ovh-restock", "-healthcheck"]
