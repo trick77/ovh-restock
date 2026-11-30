@@ -28,7 +28,7 @@ Rules:
 - "evidence": the numbers ("n") of the arrivals that show the rhythm, at least 3.
 - weekly: one slot per weekday, "day" mon…sun; daily: one slot with "day" "any". "from"/"to" are local times ` +
 	`"HH:MM", no wider than needed and at most 12 hours. For none or interval, "slots" is empty.
-- interval: "every_hours" the typical gap, "spread_hours" how far it varies; 0 for other kinds.
+- interval: "every_hours" the typical gap; 0 for other kinds.
 - "summary": one short English sentence describing the rhythm ("back Tue and Thu around 06:00"), no future dates. ` +
 	`Empty for none.
 - "confidence": how clearly the data shows it; low means none.`
