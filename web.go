@@ -465,11 +465,11 @@ func history(scope []watch.Variant, c watch.Config, preds map[string]predict.Pre
 		p, hasP := preds[v.FQN]
 		h.Pattern = patternCell(p, hasP, now)
 		var future []rect
-		if hasP && p.Pattern && !p.Next.From.IsZero() {
-			x0, x1 := max(mins(p.Next.From), past), min(mins(p.Next.To), total)
+		if nw := p.Upcoming(now, time.Local); hasP && p.Pattern && !nw.From.IsZero() {
+			x0, x1 := max(mins(nw.From), past), min(mins(nw.To), total)
 			if x1 > x0 {
 				future = append(future, rect{X: x0, W: max(x1-x0, minW), Class: "h-next",
-					Title: "predicted " + abs(p.Next.From) + " – " + p.Next.To.Local().Format("15:04")})
+					Title: "predicted " + abs(nw.From) + " – " + nw.To.Local().Format("15:04")})
 			}
 		}
 		// From the prediction, not the drawn window: a next window past the bar's end (7-day view) is still one.
@@ -544,8 +544,8 @@ func patternCell(p predict.Prediction, ok bool, now time.Time) patternLine {
 		return patternLine{None: true, Text: "none found so far", Title: "asked " + abs(p.Asked)}
 	}
 	l := patternLine{Text: p.Summary, Title: "asked " + abs(p.Asked) + " (" + p.Model + ")"}
-	if !p.Next.From.IsZero() {
-		l.Next = "next likely " + when(p.Next, now)
+	if nw := p.Upcoming(now, time.Local); !nw.From.IsZero() {
+		l.Next = "next likely " + when(nw, now)
 	}
 	if p.Tries > 0 {
 		l.Hits = fmt.Sprintf("%d of %d windows hit", p.Hits, p.Tries)
@@ -731,8 +731,12 @@ func tiles(d pageData, wanted, scope []watch.Variant, preds map[string]predict.P
 	var nextName string
 	var nextP predict.Prediction
 	for _, v := range scope {
-		if p, ok := preds[v.FQN]; ok && p.Pattern && !p.Next.From.IsZero() && (next.From.IsZero() || p.Next.From.Before(next.From)) {
-			next, nextName, nextP = p.Next, cmp.Or(v.Name, v.PlanCode), p
+		p, ok := preds[v.FQN]
+		if !ok || !p.Pattern {
+			continue
+		}
+		if nw := p.Upcoming(now, time.Local); !nw.From.IsZero() && (next.From.IsZero() || nw.From.Before(next.From)) {
+			next, nextName, nextP = nw, cmp.Or(v.Name, v.PlanCode), p
 		}
 	}
 	if !next.From.IsZero() {
