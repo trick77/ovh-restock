@@ -1,6 +1,7 @@
 package predict
 
 import (
+	"math"
 	"time"
 )
 
@@ -55,7 +56,7 @@ type inData struct {
 func input(h History, now time.Time, loc *time.Location) inData {
 	d := inData{
 		Now: now.In(loc).Format("2006-01-02 Mon 15:04"), TimeZone: loc.String(),
-		ObservedDays: int(h.Observed.Hours() / 24), ShareInStock: round1(h.InShare*1000) / 1000,
+		ObservedDays: int(h.Observed.Hours() / 24), ShareInStock: math.Round(h.InShare*1000) / 1000,
 		Clusters: h.Clusters(loc), Gaps: h.Gaps(),
 	}
 	for _, e := range h.Events {

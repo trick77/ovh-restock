@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/trick77/ovh-restock/internal/ovh"
@@ -279,5 +280,29 @@ func TestMessage(t *testing.T) {
 	long.Name = strings.Repeat("L", 1200)
 	if _, body := Message([]Variant{long}, []Pair{{long.FQN, "gra"}}); !strings.Contains(body, long.Name) {
 		t.Error("single long entry dropped")
+	}
+}
+
+func TestJustListed(t *testing.T) {
+	since := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	now := since.AddDate(0, 0, 6)
+	late := since.AddDate(0, 0, 20)
+	at := func(t time.Time) []Price { return []Price{{At: t, Rent: 10}} }
+	for _, c := range []struct {
+		name string
+		ps   []Price
+		now  time.Time
+		want bool
+	}{
+		{"never priced", nil, now, false},
+		{"first day of tracking", at(since.Add(23 * time.Hour)), now, false},
+		{"exactly a day after since", at(since.Add(24 * time.Hour)), now, true},
+		{"this week", at(now.Add(-time.Hour)), now, true},
+		{"exactly a week ago", at(late.Add(-7 * 24 * time.Hour)), late, true},
+		{"older than a week", at(late.Add(-7*24*time.Hour - time.Minute)), late, false},
+	} {
+		if got := JustListed(c.ps, since, c.now); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
 	}
 }

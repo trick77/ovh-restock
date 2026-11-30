@@ -781,7 +781,7 @@ func (d *pageData) almost(scope []watch.Variant, c watch.Config, s watch.State, 
 	for _, v := range scope {
 		why, near := c.NearMiss(v)
 		ps := s.Prices[v.FQN]
-		if !near || len(ps) == 0 || now.Sub(ps[0].At) > 7*24*time.Hour || ps[0].At.Sub(s.Since) < 24*time.Hour {
+		if !near || !watch.JustListed(ps, s.Since, now) {
 			continue
 		}
 		out = append(out, almostRow{row: d.row(v, s, now), Why: why, Listed: ps[0].At})

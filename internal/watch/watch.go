@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -226,6 +227,13 @@ func (c Config) NearMiss(v Variant) (why string, ok bool) {
 func (c Config) InScope(v Variant) bool {
 	_, near := c.NearMiss(v)
 	return near || c.Wanted(v)
+}
+
+// JustListed tells whether a variant with price points ps (oldest first) was first priced in the 7 days before now
+// but not on the first day of tracking from since (the first catalog prices everything). With NearMiss: a server
+// new just above a wish, for the page and the digest.
+func JustListed(ps []Price, since, now time.Time) bool {
+	return len(ps) > 0 && now.Sub(ps[0].At) <= 7*24*time.Hour && ps[0].At.Sub(since) >= 24*time.Hour
 }
 
 // Wanted tells whether any wish of c takes v.

@@ -68,7 +68,7 @@ func Of(s watch.State, fqn string, now time.Time) History {
 		if c.At.Before(from) {
 			continue
 		}
-		raw = append(raw, Event{At: c.At, In: c.In, DCs: []string{c.DC}, For: c.For})
+		raw = append(raw, Event{At: c.At, In: c.In, DCs: []string{c.DC}})
 		if !c.In && c.At.After(h.LastGone) {
 			h.LastGone = c.At
 		}
@@ -79,7 +79,6 @@ func Of(s watch.State, fqn string, now time.Time) History {
 			last := &h.Events[n-1]
 			if last.In == e.In && e.At.Sub(last.At) < sameArrival {
 				last.DCs = append(last.DCs, e.DCs...)
-				last.For = max(last.For, e.For)
 				continue
 			}
 		}
@@ -91,16 +90,14 @@ func Of(s watch.State, fqn string, now time.Time) History {
 			h.Ins = append(h.Ins, h.Events[i].At)
 		}
 	}
-	// An arrival's stay: the next departure after it.
-	for i, e := range h.Events {
-		if !e.In {
-			continue
-		}
-		for _, o := range h.Events[i+1:] {
-			if !o.In {
-				h.Events[i].For = o.At.Sub(e.At)
-				break
-			}
+	// An arrival's stay: the next departure after it, found walking back from the newest event.
+	var gone time.Time
+	for i := len(h.Events) - 1; i >= 0; i-- {
+		switch e := h.Events[i]; {
+		case !e.In:
+			gone = e.At
+		case !gone.IsZero():
+			h.Events[i].For = gone.Sub(e.At)
 		}
 	}
 	return h

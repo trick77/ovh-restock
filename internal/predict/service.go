@@ -127,16 +127,12 @@ func (s *Service) Get(fqn string) (Prediction, bool) {
 
 // All are every prediction with a pattern, by fqn.
 func (s *Service) All() map[string]Prediction {
-	out := map[string]Prediction{}
 	if s == nil {
-		return out
+		return map[string]Prediction{}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for k, p := range s.preds {
-		out[k] = p
-	}
-	return out
+	return maps.Clone(s.preds)
 }
 
 // Update runs after each good poll on the in-scope variants: it rolls the windows forward, drops what fell out of
