@@ -40,6 +40,9 @@ import (
 // catalogAge: the catalogs are 35 MB together and prices rarely move.
 const catalogAge = 6 * time.Hour
 
+// catalogRetry: a failed refresh with an older catalog loaded waits this long, not one poll (35 MB, up to 2x90 s).
+const catalogRetry = 10 * time.Minute
+
 func main() {
 	notifyTest := flag.Bool("notify-test", false, "send a test push to every BACKEND_NOTIFY_URLS channel and exit")
 	healthcheck := flag.Bool("healthcheck", false, "probe the running server's /healthz and exit (container healthcheck)")
@@ -218,6 +221,7 @@ type watcher struct {
 
 	catalog      *ovh.Catalog
 	catalogAt    time.Time
+	catalogTried time.Time // last refresh attempt, failed or not
 	predict      *predict.Service
 	digestNow    bool            // -digest-now: make the digest on the first poll with a catalog
 	hub          *sse.Hub[int64] // the page's live update; nil: no /events
@@ -233,7 +237,8 @@ type watcher struct {
 
 func (w *watcher) poll(ctx context.Context) {
 	defer w.published() // failed or not: the page shows the poll's time and error too
-	if w.catalog == nil || time.Since(w.catalogAt) > catalogAge {
+	if w.catalog == nil || (time.Since(w.catalogAt) > catalogAge && time.Since(w.catalogTried) > catalogRetry) {
+		w.catalogTried = time.Now()
 		cat, err := w.client.Catalog(ctx)
 		w.mu.Lock()
 		if err != nil {
