@@ -422,6 +422,11 @@ func TestPollFailureKeepsState(t *testing.T) {
 func TestCatalogRetryWaits(t *testing.T) {
 	var mu sync.Mutex
 	tries := 0
+	count := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return tries
+	}
 	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/order/catalog/public/eco" {
 			mu.Lock()
@@ -437,18 +442,20 @@ func TestCatalogRetryWaits(t *testing.T) {
 	w := &watcher{client: client, catalog: &ovh.Catalog{}, catalogAt: time.Now().Add(-2 * catalogAge)}
 	w.poll(t.Context())
 	w.poll(t.Context())
-	if tries != 1 {
-		t.Errorf("old catalog: %d tries, want 1", tries)
+	if n := count(); n != 1 {
+		t.Errorf("old catalog: %d tries, want 1", n)
 	}
 	if w.catErr == "" {
 		t.Error("failed refresh not shown")
 	}
 	// No catalog at all: every poll tries again.
+	mu.Lock()
 	tries = 0
+	mu.Unlock()
 	w = &watcher{client: client}
 	w.poll(t.Context())
 	w.poll(t.Context())
-	if tries != 2 {
-		t.Errorf("no catalog: %d tries, want 2", tries)
+	if n := count(); n != 2 {
+		t.Errorf("no catalog: %d tries, want 2", n)
 	}
 }

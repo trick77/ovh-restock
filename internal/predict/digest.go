@@ -74,7 +74,7 @@ func BuildDigest(st watch.State, vs []watch.Variant, c watch.Config, preds map[s
 		}
 		ps := st.Prices[v.FQN]
 		for i := 1; i < len(ps); i++ {
-			if !ps[i].At.Before(from) && ps[i].Rent != ps[i-1].Rent {
+			if !ps[i].At.Before(from) && watch.RentChanged(ps[i].Rent, ps[i-1].Rent) {
 				d.Prices = append(d.Prices, fmt.Sprintf("%s %s: %s → %s", v.Label(), config(v),
 					money(ps[i-1].Rent), money(ps[i].Rent)))
 			}

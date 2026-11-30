@@ -33,8 +33,6 @@ a:hover { text-decoration: underline; text-decoration-color: var(--faint); }
 .top .meta b { color: var(--ink-dim); font-weight: 500; }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--online); margin-right: 7px; }
 .dot.bad { background: var(--danger); }
-.err { color: var(--danger-ink); }
-.off { color: var(--faint); }
 .alert { margin: 16px 0 0; border: 1px solid rgba(193,70,56,.4); background: rgba(193,70,56,.1); border-radius: 10px; padding: 10px 16px; font-size: 13.5px; color: var(--danger-ink); }
 
 main { max-width: 1440px; margin: 0 auto; padding: 8px 24px 60px; }
@@ -87,7 +85,6 @@ table.t tr:hover td { background: rgba(255,255,255,.018); }
 .x.up { color: var(--online); } .x.down { color: var(--danger-ink); } .x.eq { color: var(--muted); }
 .pd { font-size: 11.5px; margin-right: 8px; font-weight: 500; }
 .pd.down { color: var(--online); } .pd.up { color: var(--danger-ink); }
-.tag { font-size: 11px; color: var(--ochre); border: 1px solid rgba(214,161,90,.4); border-radius: 99px; padding: 0 7px; margin-right: 8px; }
 .old { color: var(--faint); text-decoration: line-through; margin-right: 4px; }
 
 .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 1px 9px; border-radius: 99px;
@@ -125,13 +122,14 @@ table.v .setup .pd { margin-right: 4px; }
 .hv h3 span { color: var(--muted); font-weight: 400; font-size: 13px; margin-left: 8px; }
 .hv h3 .was { color: var(--ochre); font-size: 12px; }
 .hrow { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: 12px; height: 22px; }
-.hrow .dc, .axis .dc { font-family: var(--mono); font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hrow .dc { font-family: var(--mono); font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hrow svg { width: 100%; height: 14px; display: block; border-radius: 3px; background: var(--cell-empty); }
 .h-out { fill: var(--bad-1); } .h-in { fill: var(--online); } .h-slow { fill: var(--ochre); }
 .h-future { fill: #1b1b1a; }
 .hrow .bar { position: relative; }
-/* No predicted window: a faint hatch over the future, no text (user: must stay inconspicuous). */
-.hrow .nofc { position: absolute; top: 0; right: 0; bottom: 0; border-radius: 0 3px 3px 0; pointer-events: none;
+/* No predicted window: a faint hatch over the future, no text (user: must stay inconspicuous). Now sits at 80 %:
+   the bar runs a quarter of the window past it. */
+.hrow .nofc { position: absolute; top: 0; right: 0; left: 80%; bottom: 0; border-radius: 0 3px 3px 0; pointer-events: none;
   background: repeating-linear-gradient(-45deg, #252523 0 1px, transparent 1px 7px); }
 .h-next { fill: rgba(144,133,233,.35); stroke: var(--s3); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .legend i.lp { background: rgba(144,133,233,.35); outline: 1px solid var(--s3); }
@@ -265,7 +263,7 @@ table.v .setup .pd { margin-right: 4px; }
   <div class="legend"><span><i style="background:var(--online)"></i>Orderable 1H</span><span><i style="background:var(--ochre)"></i>Orderable 72H</span><span><i style="background:var(--bad-1)"></i>Sold out</span><span><i style="background:var(--cell-empty);outline:1px solid var(--border)"></i>No data</span><span><i class="lp"></i>Predicted window</span></div>
 {{range $h := .History}}  <div class="hv"><h3>{{.Name}}{{if .Code}}<span class="code">{{.Code}}</span>{{end}}{{if .Near}}<span class="near">just above: {{.Near}}</span>{{end}}<span>{{.Desc}}</span>{{if .Was.Text}}<span class="was">{{.Was.Text}}</span>{{end}}</h3>
 {{if .Pattern.Text}}  <div class="pat{{if .Pattern.None}} none{{end}}" title="{{.Pattern.Title}}"><span class="lbl">Pattern</span><span>{{.Pattern.Text}}</span>{{if .Pattern.Next}}<span class="next">{{.Pattern.Next}}</span>{{end}}{{if .Pattern.Hits}}<span class="hits">{{.Pattern.Hits}}</span>{{end}}</div>
-{{end}}{{range .Rows}}    <div class="hrow"><span class="dc">{{.DC}}</span><div class="bar"><svg viewBox="0 0 {{$.HistW}} 1" preserveAspectRatio="none" role="img" aria-label="{{.DC}} stock history"><rect x="{{$.HistNow}}" y="0" width="{{sub $.HistW $.HistNow}}" height="1" class="h-future"/>{{range .Rects}}<rect x="{{.X}}" y="0" width="{{.W}}" height="1" class="{{.Class}}">{{if .Title}}<title>{{.Title}}</title>{{end}}</rect>{{end}}</svg>{{if $h.NoForecast}}<i class="nofc" style="left: {{$.HistNowPct}}"></i>{{end}}</div></div>
+{{end}}{{range .Rows}}    <div class="hrow"><span class="dc">{{.DC}}</span><div class="bar"><svg viewBox="0 0 {{$.HistW}} 1" preserveAspectRatio="none" role="img" aria-label="{{.DC}} stock history"><rect x="{{$.HistNow}}" y="0" width="{{sub $.HistW $.HistNow}}" height="1" class="h-future"/>{{range .Rects}}<rect x="{{.X}}" y="0" width="{{.W}}" height="1" class="{{.Class}}">{{if .Title}}<title>{{.Title}}</title>{{end}}</rect>{{end}}</svg>{{if $h.NoForecast}}<i class="nofc"></i>{{end}}</div></div>
 {{end}}  </div>
 {{else}}  <div class="quiet">No wanted variant was in stock in the last {{.Days}} days{{if .Since}} (tracking since {{abs .Since}}){{end}}.</div>
 {{end}}{{if .History}}  <div class="axis"><div></div><div>{{range .Axis}}<span>{{.}}</span>{{end}}</div></div>{{end}}
@@ -323,7 +321,7 @@ table.v .setup .pd { margin-right: 4px; }
     c.querySelectorAll(".fresh").forEach((x) => x.classList.remove("fresh"));
     return c.outerHTML;
   };
-  const keys = (sel) => new Set([...document.querySelectorAll(sel)].map((el) => el.closest("li")?.dataset.key));
+  const keys = () => new Set([...document.querySelectorAll(".act li[data-key]")].map((el) => el.dataset.key));
   let busy = false;
   async function refresh() {
     if (busy) return;
@@ -332,9 +330,9 @@ table.v .setup .pd { margin-right: 4px; }
       const r = await fetch(location.href, { cache: "no-store" });
       if (!r.ok) return;
       const doc = new DOMParser().parseFromString(await r.text(), "text/html");
-      const seen = keys(".act li[data-key] > *");
+      const seen = keys();
       const meta = document.querySelector("header .meta"), nmeta = doc.querySelector("header .meta");
-      if (meta && nmeta && meta.outerHTML !== nmeta.outerHTML) meta.replaceWith(nmeta);
+      if (meta && nmeta && norm(meta) !== norm(nmeta)) meta.replaceWith(nmeta);
       const a = document.querySelector("main"), b = doc.querySelector("main");
       if (!a || !b) return;
       // Tables scrolled sideways keep their place (phone: the DC columns).
@@ -376,7 +374,7 @@ table.v .setup .pd { margin-right: 4px; }
 </body>
 </html>
 {{define "order"}}<a class="ord" href="{{.}}" title="{{.}}" aria-label="order"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg></a>{{end}}
-{{define "server"}}<span class="srvname"><span class="name" title="{{.FQN}}">{{or .Name .PlanCode}}</span>{{if not .Out}}{{template "order" .OrderURL}}{{end}}{{if .Near}}<span class="near" title="Misses one rule narrowly. Tracked like wanted ones, never pushed.">just above: {{.Near}}</span>{{end}}</span>{{with code .Name .PlanCode}}<span class="l2"><span class="code">{{.}}</span></span>{{end}}{{end}}
+{{define "server"}}<span class="srvname"><span class="name" title="{{.FQN}}">{{.Label}}</span>{{if not .Out}}{{template "order" .OrderURL}}{{end}}{{if .Near}}<span class="near" title="Misses one rule narrowly. Tracked like wanted ones, never pushed.">just above: {{.Near}}</span>{{end}}</span>{{with code .Name .PlanCode}}<span class="l2"><span class="code">{{.}}</span></span>{{end}}{{end}}
 {{define "actrow"}}<span class="when" data-at="{{.At.Unix}}" title="{{abs .At}}">{{ago .At}}</span><span class="kind {{.Kind}}">{{.Kind}}</span>{{if .Text}}<span class="dig">{{.Text}}</span>{{else}}<span class="srv"><span class="name">{{.Name}}</span>{{if .Code}}<span class="code">{{.Code}}</span>{{end}}</span><span class="spec">{{.Spec}}</span><span class="pr">{{if .Old}}<span class="old">{{.Old}}</span><span class="{{.PriceClass}}">{{.Price}}</span>{{else}}{{.Price}}{{end}}</span>{{end}}<span class="dcs">{{range .DCs}}<span class="{{.Class}}" title="{{.Title}}">{{.Text}}</span>{{end}}{{if .After}}<span class="after">{{.After}}</span>{{end}}</span><span class="del">{{if .Delivery.Text}}<span class="{{.Delivery.Class}}"{{if .Delivery.Title}} title="{{.Delivery.Title}}"{{end}}>{{.Delivery.Text}}</span>{{end}}</span>{{end}}
 {{define "cpu"}}{{.CPUName}}{{if .Cores}}<span class="l2 ct">{{.Cores}}</span>{{end}}{{end}}
 {{define "rows"}}<table class="t v">

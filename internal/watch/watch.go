@@ -260,6 +260,9 @@ func JustListed(ps []Price, since, now time.Time) bool {
 	return len(ps) > 0 && now.Sub(ps[0].At) <= 7*24*time.Hour && ps[0].At.Sub(since) >= 24*time.Hour
 }
 
+// RentChanged tells whether two rents differ by a cent or more: float noise below that is no change.
+func RentChanged(a, b float64) bool { return math.Abs(a-b) >= 0.005 }
+
 // Wanted tells whether any wish of c takes v.
 func (c Config) Wanted(v Variant) bool {
 	return slices.ContainsFunc(c.Want, func(w Want) bool { return w.Matches(v) })

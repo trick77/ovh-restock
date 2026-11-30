@@ -422,15 +422,15 @@ func hello(ctx context.Context, urls []string, marks helloMarks, now time.Time) 
 		}
 		due, labels = append(due, u), append(labels, label)
 	}
+	if len(due) == 0 {
+		return
+	}
 	// Entries of channels no longer configured go.
 	keep := map[string]time.Time{}
 	for _, u := range urls {
 		if t, ok := took[urlKey(u)]; ok {
 			keep[urlKey(u)] = t
 		}
-	}
-	if len(due) == 0 {
-		return
 	}
 	channels, err := notify.NewChannels(due)
 	if err != nil { // serve parsed every URL already
