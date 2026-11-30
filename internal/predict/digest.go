@@ -24,8 +24,7 @@ const (
 // DigestDue tells whether the digest for the week ending at now is due, given when the last one went out. The
 // caller passes the start of tracking when none went out yet: a fresh deploy must not send last week's at once.
 func DigestDue(now, last time.Time, loc *time.Location) bool {
-	slot := lastSlot(now, loc)
-	return !now.Before(slot) && last.Before(slot)
+	return last.Before(lastSlot(now, loc))
 }
 
 // lastSlot is the newest digest time at or before now.
@@ -70,8 +69,19 @@ func BuildDigest(st watch.State, vs []watch.Variant, c watch.Config, preds map[s
 	_, wk := now.In(loc).ISOWeek()
 	d := Digest{Week: fmt.Sprint(wk)}
 	for _, v := range vs {
-		if !c.InScope(v) {
+		near, isNear := c.NearMiss(v)
+		if !isNear && !c.Wanted(v) {
 			continue
+		}
+		ps := st.Prices[v.FQN]
+		for i := 1; i < len(ps); i++ {
+			if !ps[i].At.Before(from) && ps[i].Rent != ps[i-1].Rent {
+				d.Prices = append(d.Prices, fmt.Sprintf("%s %s: %s → %s", cmp.Or(v.Name, v.PlanCode), config(v),
+					money(ps[i-1].Rent), money(ps[i].Rent)))
+			}
+		}
+		if isNear && watch.JustListed(ps, st.Since, now) {
+			d.New = append(d.New, fmt.Sprintf("%s %s %s (%s)", cmp.Or(v.Name, v.PlanCode), config(v), money(v.Rent), near))
 		}
 		// Arrivals as the prediction counts them: one restock in several DCs at once is one window.
 		ins, dcs, stays := 0, []string{}, []time.Duration{}
@@ -98,7 +108,7 @@ func BuildDigest(st watch.State, vs []watch.Variant, c watch.Config, preds map[s
 		if !v.Priced {
 			ds.Price = "unknown"
 		}
-		ds.Near, _ = c.NearMiss(v)
+		ds.Near = near
 		slices.Sort(ds.DCs)
 		if len(stays) > 0 {
 			ds.Stays = dur(slices.Min(stays)) + "–" + dur(slices.Max(stays))
@@ -110,22 +120,6 @@ func BuildDigest(st watch.State, vs []watch.Variant, c watch.Config, preds map[s
 			}
 		}
 		d.Servers = append(d.Servers, ds)
-	}
-	for _, v := range vs {
-		if !c.InScope(v) {
-			continue
-		}
-		ps := st.Prices[v.FQN]
-		for i := 1; i < len(ps); i++ {
-			if !ps[i].At.Before(from) && ps[i].Rent != ps[i-1].Rent {
-				d.Prices = append(d.Prices, fmt.Sprintf("%s %s: %s → %s", cmp.Or(v.Name, v.PlanCode), config(v),
-					money(ps[i-1].Rent), money(ps[i].Rent)))
-			}
-		}
-		// New: first priced this week, after the first day of tracking (the first catalog prices everything).
-		if why, ok := c.NearMiss(v); ok && len(ps) > 0 && !ps[0].At.Before(from) && ps[0].At.Sub(st.Since) > 24*time.Hour {
-			d.New = append(d.New, fmt.Sprintf("%s %s %s (%s)", cmp.Or(v.Name, v.PlanCode), config(v), money(v.Rent), why))
-		}
 	}
 	return d
 }
