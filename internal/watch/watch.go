@@ -44,20 +44,36 @@ func (v Variant) InStock() []string {
 
 // Summary is one line: "KS-2 · Intel Xeon-D 1540 · 64 GB · 2×450GB NVME · 26.99 €/mo (+18.99 setup)".
 func (v Variant) Summary() string {
-	parts := []string{cmp.Or(v.Name, v.PlanCode)}
+	parts := []string{v.Label()}
 	if v.CPU != "" {
 		parts = append(parts, v.CPU)
 	}
 	parts = append(parts, fmt.Sprintf("%d GB", v.RAM))
-	var disks []string
-	for _, d := range v.Disks {
-		disks = append(disks, d.String())
-	}
-	if len(disks) > 0 {
-		parts = append(parts, strings.Join(disks, " + "))
+	if d := v.DiskText(); d != "" {
+		parts = append(parts, d)
 	}
 	parts = append(parts, v.PriceText())
 	return strings.Join(parts, " · ")
+}
+
+// Label names v: its catalog name, or its planCode without a catalog.
+func (v Variant) Label() string { return cmp.Or(v.Name, v.PlanCode) }
+
+// DiskText is v's disks joined: "2×4000GB HDD + 2×450GB NVME", "" without disks.
+func (v Variant) DiskText() string {
+	disks := make([]string, len(v.Disks))
+	for i, d := range v.Disks {
+		disks[i] = d.String()
+	}
+	return strings.Join(disks, " + ")
+}
+
+// Later is the later of a and b.
+func Later(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
 }
 
 // PriceText is "26.99 €/mo (+18.99 setup)", or "price unknown".
@@ -214,6 +230,11 @@ func (c Config) NearMiss(v Variant) (why string, ok bool) {
 	if c.Wanted(v) {
 		return "", false
 	}
+	return c.near(v)
+}
+
+// near is the first wish v is just above, wanted or not.
+func (c Config) near(v Variant) (why string, ok bool) {
 	for _, w := range c.Want {
 		if why, ok := w.Near(v); ok {
 			return why, true
@@ -225,8 +246,11 @@ func (c Config) NearMiss(v Variant) (why string, ok bool) {
 // InScope tells whether v is wanted or just above a wish: what the page's history, the log and the prediction look
 // at. The state keeps every pair's history either way.
 func (c Config) InScope(v Variant) bool {
-	_, near := c.NearMiss(v)
-	return near || c.Wanted(v)
+	if c.Wanted(v) {
+		return true
+	}
+	_, near := c.near(v)
+	return near
 }
 
 // JustListed tells whether a variant with price points ps (oldest first) was first priced in the 7 days before now
@@ -265,26 +289,42 @@ func Current(c Config, vs []Variant) map[string]Pair {
 
 // Items are fresh's servers as the page shows a restock event, cheapest first.
 func Items(vs []Variant, fresh []Pair) []Item {
-	dcs := map[string][]string{}
-	for _, p := range fresh {
-		dcs[p.FQN] = append(dcs[p.FQN], p.DC)
-	}
 	var out []Item
-	for _, v := range vs { // vs is cheapest first
-		d, ok := dcs[v.FQN]
-		if !ok {
-			continue
-		}
-		slices.Sort(d)
+	for _, g := range group(vs, fresh) {
+		v := g.v
 		it := Item{FQN: v.FQN, Name: v.Name, PlanCode: v.PlanCode, CPU: v.CPU, RAM: v.RAM, Rent: v.Rent, Priced: v.Priced,
 			OrderURL: v.OrderURL}
 		for _, x := range v.Disks {
 			it.Disks = append(it.Disks, x.String())
 		}
-		for _, dc := range d {
+		for _, dc := range g.dcs {
 			it.DCs = append(it.DCs, ItemDC{DC: dc, Slow: v.Stock[dc] == "72H"})
 		}
 		out = append(out, it)
+	}
+	return out
+}
+
+// freshVariant is a variant of a restock with its fresh DCs, sorted.
+type freshVariant struct {
+	v   Variant
+	dcs []string
+}
+
+// group are the variants of vs with a fresh pair, in vs's order (cheapest first).
+func group(vs []Variant, fresh []Pair) []freshVariant {
+	dcs := map[string][]string{}
+	for _, p := range fresh {
+		dcs[p.FQN] = append(dcs[p.FQN], p.DC)
+	}
+	var out []freshVariant
+	for _, v := range vs {
+		d, ok := dcs[v.FQN]
+		if !ok {
+			continue
+		}
+		slices.Sort(d)
+		out = append(out, freshVariant{v, d})
 	}
 	return out
 }
@@ -295,20 +335,11 @@ const maxBody = 1000
 
 // Message is one push for every fresh pair: per variant a line with its datacenters behind it, then its order link.
 func Message(vs []Variant, fresh []Pair) (title, body string) {
-	dcs := map[string][]string{}
-	for _, p := range fresh {
-		dcs[p.FQN] = append(dcs[p.FQN], p.DC)
-	}
 	var entries []string
-	for _, v := range vs { // vs is cheapest first
-		d, ok := dcs[v.FQN]
-		if !ok {
-			continue
-		}
-		slices.Sort(d)
-		e := v.Summary() + " · " + strings.Join(d, ", ")
-		if v.OrderURL != "" {
-			e += "\n" + v.OrderURL
+	for _, g := range group(vs, fresh) {
+		e := g.v.Summary() + " · " + strings.Join(g.dcs, ", ")
+		if g.v.OrderURL != "" {
+			e += "\n" + g.v.OrderURL
 		}
 		entries = append(entries, e)
 	}

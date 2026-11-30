@@ -101,20 +101,10 @@ func (s State) New(cur map[string]Pair) []Pair {
 	return out
 }
 
-// Next is the state after a poll: what was evented and is still in stock, plus fresh. A pair out of stock drops
-// out, so it fires again when it returns; sold out itself makes no event.
-func (s State) Next(cur map[string]Pair, fresh []Pair) State {
-	var out []string
-	for _, k := range s.Notified {
-		if _, ok := cur[k]; ok {
-			out = append(out, k)
-		}
-	}
-	for _, p := range fresh {
-		out = append(out, p.key())
-	}
-	slices.Sort(out)
-	s.Notified = slices.Compact(out)
+// Next is the state after a poll that evented every pair of cur not evented yet: the evented pairs are cur's. A
+// pair out of stock drops out, so it fires again when it returns; sold out itself makes no event.
+func (s State) Next(cur map[string]Pair) State {
+	s.Notified = slices.Sorted(maps.Keys(cur))
 	return s
 }
 

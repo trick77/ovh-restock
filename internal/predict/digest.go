@@ -1,7 +1,6 @@
 package predict
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -76,12 +75,12 @@ func BuildDigest(st watch.State, vs []watch.Variant, c watch.Config, preds map[s
 		ps := st.Prices[v.FQN]
 		for i := 1; i < len(ps); i++ {
 			if !ps[i].At.Before(from) && ps[i].Rent != ps[i-1].Rent {
-				d.Prices = append(d.Prices, fmt.Sprintf("%s %s: %s → %s", cmp.Or(v.Name, v.PlanCode), config(v),
+				d.Prices = append(d.Prices, fmt.Sprintf("%s %s: %s → %s", v.Label(), config(v),
 					money(ps[i-1].Rent), money(ps[i].Rent)))
 			}
 		}
 		if isNear && watch.JustListed(ps, st.Since, now) {
-			d.New = append(d.New, fmt.Sprintf("%s %s %s (%s)", cmp.Or(v.Name, v.PlanCode), config(v), money(v.Rent), near))
+			d.New = append(d.New, fmt.Sprintf("%s %s %s (%s)", v.Label(), config(v), money(v.Rent), near))
 		}
 		// Arrivals as the prediction counts them: one restock in several DCs at once is one window.
 		ins, dcs, stays := 0, []string{}, []time.Duration{}
@@ -103,7 +102,7 @@ func BuildDigest(st watch.State, vs []watch.Variant, c watch.Config, preds map[s
 		if ins == 0 && (!hasP || !p.Pattern) {
 			continue
 		}
-		ds := DigestServer{Name: cmp.Or(v.Name, v.PlanCode), Config: config(v), Price: money(v.Rent),
+		ds := DigestServer{Name: v.Label(), Config: config(v), Price: money(v.Rent),
 			Windows: ins, DCs: dcs}
 		if !v.Priced {
 			ds.Price = "unknown"

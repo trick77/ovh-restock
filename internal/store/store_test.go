@@ -106,7 +106,7 @@ func TestRoundTrip(t *testing.T) {
 	step(4, a, b)
 	st = st.AddEvent(watch.Event{At: at(4), Kind: watch.KindRestock, Title: "t", Body: "b\nhttps://x", Delivery: "failed on ntfy",
 		Retry: true, Items: watch.Items([]watch.Variant{b}, []watch.Pair{{FQN: "b", DC: "gra"}})})
-	st = st.Next(map[string]watch.Pair{"b@gra": {FQN: "b", DC: "gra"}}, []watch.Pair{{FQN: "b", DC: "gra"}})
+	st = st.Next(map[string]watch.Pair{"b@gra": {FQN: "b", DC: "gra"}})
 	st.DigestAt = at(4)
 	step(5, a, b)
 	if sp := st.Spans["b"]["gra"]; len(sp) != 2 || !sp[0].From.Equal(sp[1].From) {

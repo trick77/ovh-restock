@@ -225,7 +225,7 @@ func TestEdges(t *testing.T) {
 	}
 
 	// Evented, delivered or not: the same stock fires nothing again (a failed delivery is retried on its event).
-	s := State{}.Next(cur, fresh)
+	s := State{}.Next(cur)
 	if n := s.New(Current(c, vs)); len(n) != 0 {
 		t.Errorf("repeat: %v", n)
 	}
@@ -234,7 +234,7 @@ func TestEdges(t *testing.T) {
 	out := ks2
 	out.Stock = map[string]string{"gra": "unavailable", "sbg": "1H-low"}
 	cur2 := Current(c, []Variant{out})
-	s = s.Next(cur2, s.New(cur2))
+	s = s.Next(cur2)
 	if len(s.Notified) != 1 {
 		t.Errorf("sold out kept: %v", s.Notified)
 	}
@@ -244,7 +244,7 @@ func TestEdges(t *testing.T) {
 
 	// A wish added later fires for stock already there, because the state holds pushes, not snapshots.
 	c2 := Config{Datacenters: c.Datacenters, Want: []Want{{RAMMax: 32}}}
-	s = State{}.Next(Current(c2, vs), nil)
+	s = State{}.Next(Current(c2, vs))
 	if n := s.New(Current(c, vs)); len(n) != 2 {
 		t.Errorf("new wish: %v", n)
 	}

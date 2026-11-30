@@ -314,17 +314,19 @@ func (w *watcher) poll(ctx context.Context) {
 			state = state.SetDelivery(e, delivery, retry)
 		}
 		if len(fresh) > 0 {
-			title, body := watch.Message(vs, fresh)
+			if len(pairs) != len(fresh) { // retries joined the push: the event is about fresh alone
+				title, body = watch.Message(vs, fresh)
+			}
 			state = state.AddEvent(watch.Event{At: now, Kind: watch.KindRestock, Title: title, Body: body,
 				Delivery: delivery, Retry: retry, Items: watch.Items(vs, fresh)})
 		}
 	}
-	next := state.Next(cur, fresh)
+	next := state.Next(cur)
 	// The weekly digest, Sunday 18:00, kept as an event with or without a channel. The state is saved first, this
 	// poll's restock and the digest marked made: a crash while the model words it loses this week's digest rather
 	// than sending a restock or the digest twice. Worded in the poll: one call a week, up to 2 minutes, within the
 	// gap slack.
-	if w.predict.Configured() && (w.digestNow || predict.DigestDue(now, latest(next.DigestAt, next.Since), time.Local)) {
+	if w.predict.Configured() && (w.digestNow || predict.DigestDue(now, watch.Later(next.DigestAt, next.Since), time.Local)) {
 		w.digestNow = false
 		next.DigestAt = now
 		w.save(ctx, next)
@@ -449,13 +451,6 @@ func hello(ctx context.Context, urls []string, marks helloMarks, now time.Time) 
 	if err := marks.SaveHello(context.WithoutCancel(ctx), keep); err != nil {
 		slog.Warn("start's test push: marks not written", "err", err)
 	}
-}
-
-func latest(a, b time.Time) time.Time {
-	if a.After(b) {
-		return a
-	}
-	return b
 }
 
 // deliver pushes one message to the channels: delivery as an event keeps it, retry when no channel took it.
