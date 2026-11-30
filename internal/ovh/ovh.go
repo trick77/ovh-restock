@@ -151,9 +151,6 @@ func (cat *Catalog) add(name string, raw rawCatalog) {
 	for _, a := range raw.Addons {
 		cat.addons[a.PlanCode] = a
 	}
-	if cat.cpus == nil {
-		cat.cpus = map[string]string{}
-	}
 	for _, p := range raw.Products {
 		cat.cpus[name+"/"+p.Name] = p.Description
 	}
@@ -295,13 +292,14 @@ func looksLikeCPU(s string) bool {
 // OrderURL is where the plan is ordered. Only Kimsufi has a page per server (eco.ovhcloud.com/fr/kimsufi/ks-2/,
 // checked 2026-11); everything else links to its range's overview.
 func (cat *Catalog) OrderURL(planCode, name string) string {
-	if cat == nil || cat.source[planCode] == "" {
-		return "https://eco.ovhcloud.com/fr/"
+	src := ""
+	if cat != nil {
+		src = cat.source[planCode]
 	}
-	if cat.source[planCode] == "baremetalServers" {
+	switch {
+	case src == "baremetalServers":
 		return "https://www.ovhcloud.com/fr/bare-metal/"
-	}
-	if strings.HasPrefix(name, "KS-") {
+	case src != "" && strings.HasPrefix(name, "KS-"):
 		return "https://eco.ovhcloud.com/fr/kimsufi/" + strings.ToLower(name) + "/"
 	}
 	return "https://eco.ovhcloud.com/fr/"

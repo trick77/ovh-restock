@@ -26,13 +26,18 @@ type CPUInfo struct {
 	Note     string `json:"note,omitempty"`
 }
 
-var cpus = func() map[string]CPUInfo {
+// cpuNames is cpus.json as written, by the name PassMark gives a CPU; cpus the same by cpuKey.
+var cpuNames = func() map[string]CPUInfo {
 	var raw map[string]CPUInfo
 	if err := json.Unmarshal(cpusJSON, &raw); err != nil {
 		panic("cpus.json: " + err.Error())
 	}
-	out := make(map[string]CPUInfo, len(raw))
-	for name, c := range raw {
+	return raw
+}()
+
+var cpus = func() map[string]CPUInfo {
+	out := make(map[string]CPUInfo, len(cpuNames))
+	for name, c := range cpuNames {
 		out[cpuKey(name)] = c
 	}
 	return out
@@ -50,13 +55,11 @@ func CPU(name string) (CPUInfo, bool) {
 
 // CPUNames are the names that work as a reference (both figures), one spelling per chip, for an error message.
 func CPUNames() []string {
-	var raw map[string]CPUInfo
-	_ = json.Unmarshal(cpusJSON, &raw)
-	names := slices.Sorted(maps.Keys(raw))
+	names := slices.Sorted(maps.Keys(cpuNames))
 	var out []string
 	seen := map[string]bool{}
 	for _, name := range names {
-		if c := raw[name]; c.Mark > 0 && c.Single > 0 && !seen[cpuKey(name)] {
+		if c := cpuNames[name]; c.Mark > 0 && c.Single > 0 && !seen[cpuKey(name)] {
 			seen[cpuKey(name)] = true
 			out = append(out, name)
 		}

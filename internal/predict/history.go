@@ -50,9 +50,9 @@ type History struct {
 // otherwise pass the 14-day gate on its first days.
 func Of(s watch.State, fqn string, now time.Time) History {
 	h := History{FQN: fqn, Polled: s.Polled}
-	from := maxT(now.Add(-watch.Keep), s.TrackedFrom(fqn))
+	from := watch.Later(now.Add(-watch.Keep), s.TrackedFrom(fqn))
 	for _, p := range s.Polled {
-		a, b := maxT(p.From, from), p.To
+		a, b := watch.Later(p.From, from), p.To
 		if b.After(a) {
 			h.Observed += b.Sub(a)
 		}
@@ -125,7 +125,7 @@ func share(spans []watch.Span, from time.Time, observed time.Duration) float64 {
 	var total time.Duration
 	var end time.Time
 	for _, sp := range spans {
-		a := maxT(sp.From, maxT(from, end))
+		a := watch.Later(sp.From, watch.Later(from, end))
 		if sp.To.After(a) {
 			total += sp.To.Sub(a)
 			end = sp.To
@@ -208,10 +208,3 @@ func (h History) Gaps() Gaps {
 }
 
 func round1(f float64) float64 { return float64(int(f*10+0.5)) / 10 }
-
-func maxT(a, b time.Time) time.Time {
-	if a.After(b) {
-		return a
-	}
-	return b
-}

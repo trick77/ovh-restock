@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
@@ -460,7 +459,7 @@ func history(scope []watch.Variant, c watch.Config, preds map[string]predict.Pre
 	}
 	var active, idle []histVariant
 	for _, v := range scope {
-		h := histVariant{Name: cmp.Or(v.Name, v.PlanCode), Code: code(v.Name, v.PlanCode), Desc: desc(v)}
+		h := histVariant{Name: v.Label(), Code: code(v.Name, v.PlanCode), Desc: desc(v)}
 		h.Near, _ = c.NearMiss(v)
 		p, hasP := preds[v.FQN]
 		h.Pattern = patternCell(p, hasP, now)
@@ -486,7 +485,7 @@ func history(scope []watch.Variant, c watch.Config, preds map[string]predict.Pre
 			if p.To.Before(tracked) {
 				continue
 			}
-			if r, ok := clip(maxTime(p.From, tracked), p.To, "h-out", ""); ok {
+			if r, ok := clip(watch.Later(p.From, tracked), p.To, "h-out", ""); ok {
 				base = append(base, r)
 			}
 		}
@@ -571,12 +570,8 @@ func desc(v watch.Variant) string {
 		parts = append(parts, shortCPU(v.CPU))
 	}
 	parts = append(parts, fmt.Sprintf("%d GB", v.RAM))
-	var disks []string
-	for _, d := range v.Disks {
-		disks = append(disks, d.String())
-	}
-	if len(disks) > 0 {
-		parts = append(parts, strings.Join(disks, " + "))
+	if d := v.DiskText(); d != "" {
+		parts = append(parts, d)
 	}
 	if v.Priced {
 		parts = append(parts, money(v.Rent)+" €")
@@ -586,13 +581,6 @@ func desc(v watch.Variant) string {
 
 // sep is the middot in titles and headings, with an en space (U+2002) each side: plain spaces read cramped there.
 const sep = " · "
-
-func maxTime(a, b time.Time) time.Time {
-	if a.After(b) {
-		return a
-	}
-	return b
-}
 
 // config is the short config line for the logs: "32 GB · 2×450GB NVME".
 func config(v watch.Variant) string {
@@ -623,7 +611,7 @@ func priceChanges(vs []watch.Variant, c watch.Config, s watch.State, all bool) (
 		ps := s.Prices[v.FQN]
 		for i := 1; i < len(ps); i++ {
 			p, q := ps[i-1], ps[i]
-			r := priceRow{At: q.At, Name: cmp.Or(v.Name, v.PlanCode), Code: code(v.Name, v.PlanCode), Config: config(v),
+			r := priceRow{At: q.At, Name: v.Label(), Code: code(v.Name, v.PlanCode), Config: config(v),
 				Rent: cell{Text: money(q.Rent), Class: "sub"}, Setup: cell{Text: money(q.Setup), Class: "sub"}}
 			if q.Rent != p.Rent {
 				r.OldRent, r.Rent = money(p.Rent), moved(q.Rent, p.Rent)
@@ -666,7 +654,7 @@ func tiles(d pageData, wanted, scope []watch.Variant, preds map[string]predict.P
 	inStock := tile{Label: "Wanted in stock", Value: strconv.Itoa(len(d.Wanted)), Highlight: len(d.Wanted) > 0}
 	var where []string
 	for _, r := range d.Wanted {
-		where = append(where, cmp.Or(r.Name, r.PlanCode)+" in "+shortDCs(r.InStock()))
+		where = append(where, r.Label()+" in "+shortDCs(r.InStock()))
 	}
 	if len(where) > 3 {
 		where = append(where[:3], fmt.Sprintf("%d more", len(where)-3))
@@ -682,7 +670,7 @@ func tiles(d pageData, wanted, scope []watch.Variant, preds map[string]predict.P
 	for _, r := range d.Wanted {
 		if r.Priced {
 			cheap.Value, cheap.Unit = money(r.Rent), "€/mo"
-			cheap.Sub = cmp.Or(r.Name, r.PlanCode)
+			cheap.Sub = r.Label()
 			// Coloured like the table's columns: the figures as cells, not folded into the grey text.
 			if r.Multi.Text != "" && r.Single.Text != "" {
 				cheap.Parts = []cell{{Text: " · multi "}, r.Multi, {Text: " · single "}, r.Single}
@@ -701,7 +689,7 @@ func tiles(d pageData, wanted, scope []watch.Variant, preds map[string]predict.P
 			continue
 		}
 		if dcs := v.InStock(); e.In && len(dcs) > 0 && e.Since.After(since) {
-			since, sinceKey = e.Since, cmp.Or(v.Name, v.PlanCode)+" in "+shortDCs(dcs)
+			since, sinceKey = e.Since, v.Label()+" in "+shortDCs(dcs)
 		}
 		if e.Last.After(last) {
 			last = e.Last
@@ -736,7 +724,7 @@ func tiles(d pageData, wanted, scope []watch.Variant, preds map[string]predict.P
 			continue
 		}
 		if nw := p.Upcoming(now, time.Local); !nw.From.IsZero() && (next.From.IsZero() || nw.From.Before(next.From)) {
-			next, nextName, nextP = nw, cmp.Or(v.Name, v.PlanCode), p
+			next, nextName, nextP = nw, v.Label(), p
 		}
 	}
 	if !next.From.IsZero() {

@@ -56,7 +56,8 @@ func fixtures(t *testing.T) ([]Availability, *Catalog) {
 	read(t, "testdata/availabilities.json", &av)
 	var raw rawCatalog
 	read(t, "testdata/catalog.json", &raw)
-	cat := &Catalog{plans: map[string]product{}, addons: map[string]product{}, source: map[string]string{}}
+	cat := &Catalog{plans: map[string]product{}, addons: map[string]product{}, source: map[string]string{},
+		cpus: map[string]string{}}
 	cat.add("eco", raw)
 	return av, cat
 }

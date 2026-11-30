@@ -191,7 +191,7 @@ func TestEvents(t *testing.T) {
 	e := Event{At: at(0).Add(300 * time.Millisecond), Kind: KindRestock, Title: "a", Delivery: "failed", Retry: true,
 		Items: Items(stocked("72H"), []Pair{{ks2.FQN, "gra"}})}
 	s = s.AddEvent(e).AddEvent(Event{At: at(0), Kind: KindDigest, Title: "d"})
-	n := s.Next(nil, nil)
+	n := s.Next(nil)
 	if len(gra(n)) != 1 || len(n.Events) != 2 || n.Since.IsZero() {
 		t.Errorf("Next dropped history: %+v", n)
 	}

@@ -51,8 +51,8 @@ func activity(scope []watch.Variant, c watch.Config, s watch.State, now time.Tim
 			v := byFQN[ch.FQN]
 			// Spec, price and "just above" are the server's now, not at ch.At: the log is about stock, the price
 			// history has its own table.
-			r := activityRow{At: ch.At, FQN: ch.FQN, Kind: "out", Name: cmp.Or(v.Name, v.PlanCode, ch.FQN),
-				Code: code(v.Name, v.PlanCode), Spec: spec(v.CPU, v.RAM, diskStrings(v))}
+			r := activityRow{At: ch.At, FQN: ch.FQN, Kind: "out", Name: cmp.Or(v.Label(), ch.FQN),
+				Code: code(v.Name, v.PlanCode), Spec: spec(v)}
 			if v.Priced {
 				r.Price = money(v.Rent) + " €"
 			}
@@ -127,8 +127,8 @@ func activity(scope []watch.Variant, c watch.Config, s watch.State, now time.Tim
 			if now.Sub(ps[i].At) > watch.Window || ps[i].Rent == ps[i-1].Rent {
 				continue
 			}
-			r := activityRow{At: ps[i].At, FQN: v.FQN, Kind: "price", Name: cmp.Or(v.Name, v.PlanCode), Code: code(v.Name, v.PlanCode),
-				Spec: spec(v.CPU, v.RAM, diskStrings(v)), Old: money(ps[i-1].Rent), Price: money(ps[i].Rent) + " €",
+			r := activityRow{At: ps[i].At, FQN: v.FQN, Kind: "price", Name: v.Label(), Code: code(v.Name, v.PlanCode),
+				Spec: spec(v), Old: money(ps[i-1].Rent), Price: money(ps[i].Rent) + " €",
 				PriceClass: "down"}
 			if ps[i].Rent > ps[i-1].Rent {
 				r.PriceClass = "up"
@@ -152,26 +152,18 @@ func itemDC(d watch.ItemDC) cell {
 }
 
 // spec is a server's short line: "Xeon-E3 1230 v6 · 16 GB · 2×450GB NVME".
-func spec(cpu string, ram int, disks []string) string {
+func spec(v watch.Variant) string {
 	var p []string
-	if cpu != "" {
-		p = append(p, shortCPU(cpu))
+	if v.CPU != "" {
+		p = append(p, shortCPU(v.CPU))
 	}
-	if ram > 0 {
-		p = append(p, itoa(ram)+" GB")
+	if v.RAM > 0 {
+		p = append(p, itoa(v.RAM)+" GB")
 	}
-	if len(disks) > 0 {
-		p = append(p, strings.Join(disks, " + "))
+	if d := v.DiskText(); d != "" {
+		p = append(p, d)
 	}
 	return strings.Join(p, " · ")
-}
-
-func diskStrings(v watch.Variant) []string {
-	out := make([]string, len(v.Disks))
-	for i, d := range v.Disks {
-		out[i] = d.String()
-	}
-	return out
 }
 
 func firstLine(s string) string {
