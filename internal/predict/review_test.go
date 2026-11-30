@@ -155,6 +155,61 @@ func TestFailedCallWaits(t *testing.T) {
 	}
 }
 
+// A variant with a prediction whose re-ask fails waits for a newer departure, not just the askEvery timer.
+func TestFailedCallWaitsWithPrediction(t *testing.T) {
+	s, _ := service(t, "not json")
+	st := synth(weekly(rand.New(rand.NewPCG(13, 1)), []time.Weekday{time.Tuesday}, 6, 0, 10*time.Minute, 0), time.Hour)
+	s.preds[fqn] = Prediction{Asked: nowT.Add(-10 * 24 * time.Hour), Basis: nowT.Add(-60 * 24 * time.Hour)}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.Run(ctx)
+	s.Update(st, []string{fqn}, nowT)
+	waitIdle(t, s)
+	s.mu.Lock()
+	// Run stamps wall-clock time; the test runs on nowT's clock.
+	tr := s.tried[fqn]
+	tr.at = nowT
+	s.tried[fqn] = tr
+	s.mu.Unlock()
+	s.Update(st, []string{fqn}, nowT.Add(7*time.Hour))
+	waitIdle(t, s)
+	if _, ok := s.Get(fqn); !ok {
+		t.Fatal("prediction dropped: gate failed, test says nothing")
+	}
+	if s.calls != 1 {
+		t.Errorf("failed call asked again without a change: %d calls", s.calls)
+	}
+}
+
+// A call the budget refused never reached the model: it is asked once the budget is back, no new departure needed.
+func TestBudgetRefusalNotTried(t *testing.T) {
+	s, srv := service(t, "not json")
+	st := synth(weekly(rand.New(rand.NewPCG(13, 1)), []time.Weekday{time.Tuesday}, 6, 0, 10*time.Minute, 0), time.Hour)
+	s.mu.Lock()
+	s.day, s.calls = time.Now().In(s.o.Loc).Format(time.DateOnly), s.o.DailyCalls
+	s.mu.Unlock()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.Run(ctx)
+	s.Update(st, []string{fqn}, nowT)
+	waitIdle(t, s)
+	if n := len(srv.Requests()); n != 0 {
+		t.Fatalf("spent budget still called: %d requests", n)
+	}
+	s.mu.Lock()
+	_, tried := s.tried[fqn]
+	s.calls = 0
+	s.mu.Unlock()
+	if tried {
+		t.Error("budget refusal recorded as tried")
+	}
+	s.Update(st, []string{fqn}, nowT.Add(time.Minute))
+	waitIdle(t, s)
+	if n := len(srv.Requests()); n != 1 {
+		t.Errorf("not asked once the budget was back: %d requests", n)
+	}
+}
+
 func waitIdle(t *testing.T, s *Service) {
 	t.Helper()
 	for range 200 {
