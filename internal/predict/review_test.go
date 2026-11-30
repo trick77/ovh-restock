@@ -57,6 +57,54 @@ func TestCarryKeepsHits(t *testing.T) {
 	}
 }
 
+// Re-asked inside an open window that already caught an arrival: that window counts once, not again on a later roll.
+func TestCarryCountsOpenWindowOnce(t *testing.T) {
+	h := History{Polled: []watch.Span{{From: nowT.Add(-watch.Keep), To: time.Date(2026, 12, 3, 0, 0, 0, 0, zurich)}}}
+	slots := []Slot{{2, 330, 420}} // Tue 05:30–07:00
+	old := Prediction{Pattern: true, Kind: Weekly, Slots: slots, Hits: 3, Tries: 4}
+	old.roll(h, nowT, zurich)
+	tue := old.Next
+	if want := time.Date(2026, 12, 1, 5, 30, 0, 0, zurich); !tue.From.Equal(want) {
+		t.Fatalf("next %s, want %s", tue.From, want)
+	}
+	now := tue.From.Add(30 * time.Minute)
+	h.Ins = []time.Time{tue.From.Add(15 * time.Minute)}
+	p := Prediction{Pattern: true, Kind: Weekly, Slots: slots}
+	p.roll(h, now, zurich) // as Ask does: Next is the open Tuesday window
+	p = carry(old, p, h, now, zurich)
+	p.roll(h, tue.To.Add(slotSlack+time.Minute), zurich)
+	if p.Hits != 4 || p.Tries != 5 {
+		t.Errorf("open window counted %d hits of %d tries, want 4 of 5", p.Hits, p.Tries)
+	}
+}
+
+// Re-asked after a window ended but inside its slack, nothing caught yet: the window is still scored later.
+func TestCarryKeepsWindowInSlack(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		h := History{Polled: []watch.Span{{From: nowT.Add(-watch.Keep), To: time.Date(2026, 12, 3, 0, 0, 0, 0, zurich)}}}
+		slots := []Slot{{2, 330, 420}} // Tue 05:30–07:00
+		old := Prediction{Pattern: true, Kind: Weekly, Slots: slots, Hits: 3, Tries: 4}
+		old.roll(h, nowT, zurich)
+		tue := old.Next
+		now := tue.To.Add(10 * time.Minute) // 07:10
+		p := Prediction{Pattern: true, Kind: Weekly, Slots: slots}
+		p.roll(h, now, zurich) // as Ask does: already the Tuesday after
+		p = carry(old, p, h, now, zurich)
+		if !p.Next.From.Equal(tue.From) {
+			t.Fatalf("late %v: next %s, want %s", late, p.Next.From, tue.From)
+		}
+		want := 3
+		if late {
+			h.Ins = []time.Time{tue.To.Add(20 * time.Minute)} // 07:20, inside the slack
+			want = 4
+		}
+		p.roll(h, tue.To.Add(slotSlack+time.Minute), zurich)
+		if p.Hits != want || p.Tries != 5 {
+			t.Errorf("late %v: %d hits of %d tries, want %d of 5", late, p.Hits, p.Tries, want)
+		}
+	}
+}
+
 func TestRollSkipsUnwatched(t *testing.T) {
 	h := tueThu(15)
 	p := judge(evidenceIns(weeklyAnswer(), h), h, zurich)
