@@ -171,9 +171,10 @@ func (s *Service) Update(st watch.State, scope []string, now time.Time) {
 		// Only on a change (user): a departure newer than the one the last call saw, failed calls included (else a
 		// model that keeps failing is asked every 6 h without any change), and at most every askEvery.
 		tr, triedOK := s.tried[fqn]
-		basis, seen := p.Basis, have
-		if !have && triedOK {
-			basis, seen = tr.basis, true
+		seen := have || triedOK
+		basis := p.Basis
+		if triedOK && tr.basis.After(basis) {
+			basis = tr.basis
 		}
 		if s.o.Client != nil && !s.queued[fqn] && (!seen || h.LastGone.After(basis)) &&
 			now.Sub(p.Asked) >= askEvery && now.Sub(tr.at) >= askEvery {
@@ -215,7 +216,10 @@ func (s *Service) Run(ctx context.Context) {
 			p, err := s.Ask(ctx, h, now)
 			s.mu.Lock()
 			delete(s.queued, h.FQN)
-			s.tried[h.FQN] = try{at: now, basis: h.LastGone}
+			// Only a call that reached the model counts as tried: a spent budget or a shutdown asks again later.
+			if !errors.Is(err, errBudget) && ctx.Err() == nil {
+				s.tried[h.FQN] = try{at: now, basis: h.LastGone}
+			}
 			if err == nil {
 				s.preds[h.FQN] = carry(s.preds[h.FQN], p, h, now, s.o.Loc)
 			}
