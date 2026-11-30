@@ -418,3 +418,37 @@ func TestPollFailureKeepsState(t *testing.T) {
 		t.Errorf("failed poll changed the state: %v", s)
 	}
 }
+
+func TestCatalogRetryWaits(t *testing.T) {
+	var mu sync.Mutex
+	tries := 0
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/order/catalog/public/eco" {
+			mu.Lock()
+			tries++
+			mu.Unlock()
+		}
+		http.Error(w, "down", http.StatusBadGateway)
+	}))
+	defer down.Close()
+	client := ovh.NewClient()
+	client.Base = down.URL
+	// An old catalog is loaded and a refresh just failed: the next poll leaves the catalog endpoint alone.
+	w := &watcher{client: client, catalog: &ovh.Catalog{}, catalogAt: time.Now().Add(-2 * catalogAge)}
+	w.poll(t.Context())
+	w.poll(t.Context())
+	if tries != 1 {
+		t.Errorf("old catalog: %d tries, want 1", tries)
+	}
+	if w.catErr == "" {
+		t.Error("failed refresh not shown")
+	}
+	// No catalog at all: every poll tries again.
+	tries = 0
+	w = &watcher{client: client}
+	w.poll(t.Context())
+	w.poll(t.Context())
+	if tries != 2 {
+		t.Errorf("no catalog: %d tries, want 2", tries)
+	}
+}
