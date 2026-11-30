@@ -32,7 +32,7 @@ func TestActivity(t *testing.T) {
 	s = s.AddEvent(watch.Event{At: t0.Add(3*time.Minute + time.Second), Kind: watch.KindRestock, Delivery: watch.Sent,
 		Body: "KS-4 · Intel Xeon-E3 1230 v6 · 16 GB · rbx\nhttps://eco.ovhcloud.com/fr/kimsufi/ks-4/"})
 
-	rows := activity([]watch.Variant{v}, cfg, s, t0.Add(10*time.Minute))
+	rows := activity([]watch.Variant{v}, s.Changes(nil), cfg, s, t0.Add(10*time.Minute))
 	if len(rows) != 3 {
 		t.Fatalf("rows %+v", rows)
 	}

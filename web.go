@@ -97,10 +97,9 @@ type pageData struct {
 	All         []row
 	AllCount    int
 	History     []histVariant
-	HistW       int    // the history's x axis, in minutes
-	HistNow     int    // where now is on it
-	HistNowPct  string // the same, as a CSS left offset
-	Days        int    // 30 or 7 (?days=, remembered in a cookie)
+	HistW       int // the history's x axis, in minutes
+	HistNow     int // where now is on it: 4/5, the CSS puts .nofc there
+	Days        int // 30 or 7 (?days=, remembered in a cookie)
 	Quiet       []string
 	Almost      []almostRow
 	Axis        []string
@@ -223,7 +222,6 @@ func (w *watcher) page(rw http.ResponseWriter, r *http.Request) {
 		ShowAll:     r.URL.Query().Get("all") == "1",
 		Datacenters: w.cfg.Datacenters, Channels: w.channels.Labels(), ChannelsOff: w.off,
 		AllCount: len(vs),
-		Days:     30,
 	}
 	w.mu.Unlock()
 	d.Days = histDays(rw, r)
@@ -237,21 +235,24 @@ func (w *watcher) page(rw http.ResponseWriter, r *http.Request) {
 		d.Ref, d.RefCPU = &c, shortCPU(w.cfg.ReferenceCPU)
 	}
 
+	// scope: wanted or just above a wish; near: the rule each just-above one misses, by FQN.
 	var wanted, scope []watch.Variant
+	near := map[string]string{}
 	var above []row
 	for _, v := range vs {
-		want := w.cfg.Wanted(v)
-		why, near := w.cfg.NearMiss(v)
-		if want {
-			wanted = append(wanted, v)
+		if w.cfg.Wanted(v) {
+			wanted, scope = append(wanted, v), append(scope, v)
 			if len(v.InStock()) > 0 {
 				d.Wanted = append(d.Wanted, d.row(v, state, now))
 			}
+			continue
 		}
-		if want || near {
-			scope = append(scope, v)
+		why, ok := w.cfg.NearMiss(v)
+		if !ok {
+			continue
 		}
-		if near && len(v.InStock()) > 0 {
+		scope, near[v.FQN] = append(scope, v), why
+		if len(v.InStock()) > 0 {
 			r := d.row(v, state, now)
 			r.Near = why
 			above = append(above, r)
@@ -285,15 +286,13 @@ func (w *watcher) page(rw http.ResponseWriter, r *http.Request) {
 		d.Wants = append(d.Wants, wr)
 	}
 	window := time.Duration(d.Days) * 24 * time.Hour
-	d.History, d.Quiet, d.Axis, d.HistW = history(scope, w.cfg, preds, state, now, window)
+	d.History, d.Quiet, d.Axis, d.HistW = history(scope, near, preds, state, now, window)
 	d.HistNow = int(window / time.Minute)
-	if d.HistW > 0 {
-		d.HistNowPct = fmt.Sprintf("%.3f%%", float64(d.HistNow)*100/float64(d.HistW))
-	}
-	d.Almost = d.almost(scope, w.cfg, state, now)
-	d.Activity = activity(scope, w.cfg, state, now)
+	d.Almost = d.almost(scope, near, state, now)
+	changes := state.Changes(inScope(scope))
+	d.Activity = activity(scope, changes, w.cfg, state, now)
 	d.Prices, d.MorePrices = priceChanges(vs, w.cfg, state, d.ShowAll)
-	d.Tiles = tiles(d, wanted, scope, preds, state, now)
+	d.Tiles = tiles(d, wanted, scope, changes, preds, state, now)
 
 	d.Title = "OVH restock"
 	if n := len(d.Wanted); n > 0 {
@@ -372,7 +371,8 @@ func priceCells(ps []watch.Price) (rent, setup cell) {
 		return
 	}
 	cur, prev := ps[n-1], ps[n-2]
-	if diff := cur.Rent - prev.Rent; math.Abs(diff) >= 0.005 {
+	if watch.RentChanged(cur.Rent, prev.Rent) {
+		diff := cur.Rent - prev.Rent
 		rent = cell{Text: "↓" + money(-diff), Class: "pd down",
 			Title: "was " + money(prev.Rent) + " until " + cur.At.Local().Format("02.01.2006")}
 		if diff > 0 {
@@ -443,7 +443,8 @@ func dcCell(a string) cell {
 
 // history is a block per in-scope variant (wanted or just above a wish) with stock in the window or a known
 // pattern, a bar per DC it is listed in; the bar runs a quarter of the window past now, for predicted windows.
-func history(scope []watch.Variant, c watch.Config, preds map[string]predict.Prediction, s watch.State,
+// near is the rule each just-above variant misses, by FQN.
+func history(scope []watch.Variant, near map[string]string, preds map[string]predict.Prediction, s watch.State,
 	now time.Time, window time.Duration) (hv []histVariant, quiet, axis []string, width int) {
 	start := now.Add(-window)
 	end := now.Add(window / 4)
@@ -457,10 +458,9 @@ func history(scope []watch.Variant, c watch.Config, preds map[string]predict.Pre
 		}
 		return rect{X: x0, W: max(x1-x0, minW), Class: class, Title: title}, true
 	}
-	var active, idle []histVariant
+	var active []histVariant
 	for _, v := range scope {
-		h := histVariant{Name: v.Label(), Code: code(v.Name, v.PlanCode), Desc: desc(v)}
-		h.Near, _ = c.NearMiss(v)
+		h := histVariant{Name: v.Label(), Code: code(v.Name, v.PlanCode), Desc: desc(v), Near: near[v.FQN]}
 		p, hasP := preds[v.FQN]
 		h.Pattern = patternCell(p, hasP, now)
 		var future []rect
@@ -473,7 +473,7 @@ func history(scope []watch.Variant, c watch.Config, preds map[string]predict.Pre
 		}
 		// From the prediction, not the drawn window: a next window past the bar's end (7-day view) is still one.
 		h.NoForecast = !hasP || !p.Pattern
-		if ps := s.Prices[v.FQN]; len(ps) >= 2 && math.Abs(ps[len(ps)-1].Rent-ps[len(ps)-2].Rent) >= 0.005 {
+		if ps := s.Prices[v.FQN]; len(ps) >= 2 && watch.RentChanged(ps[len(ps)-1].Rent, ps[len(ps)-2].Rent) {
 			h.Was = cell{Text: "was " + money(ps[len(ps)-2].Rent) + " until " + ps[len(ps)-1].At.Local().Format("02.01."),
 				Class: "was"}
 		}
@@ -516,12 +516,7 @@ func history(scope []watch.Variant, c watch.Config, preds map[string]predict.Pre
 		}
 		if stocked || (hasP && p.Pattern) {
 			active = append(active, h)
-		} else {
-			idle = append(idle, h)
-		}
-	}
-	for _, h := range idle {
-		if !slices.Contains(quiet, h.Name) {
+		} else if !slices.Contains(quiet, h.Name) {
 			quiet = append(quiet, h.Name)
 		}
 	}
@@ -582,7 +577,7 @@ func desc(v watch.Variant) string {
 // sep is the middot in titles and headings, with an en space (U+2002) each side: plain spaces read cramped there.
 const sep = " · "
 
-// config is the short config line for the logs: "32 GB · 2×450GB NVME".
+// config is the short config line of the price table: "32 GB · 2×450GB NVME".
 func config(v watch.Variant) string {
 	parts := []string{fmt.Sprintf("%d GB", v.RAM)}
 	for _, d := range v.Disks {
@@ -613,7 +608,7 @@ func priceChanges(vs []watch.Variant, c watch.Config, s watch.State, all bool) (
 			p, q := ps[i-1], ps[i]
 			r := priceRow{At: q.At, Name: v.Label(), Code: code(v.Name, v.PlanCode), Config: config(v),
 				Rent: cell{Text: money(q.Rent), Class: "sub"}, Setup: cell{Text: money(q.Setup), Class: "sub"}}
-			if q.Rent != p.Rent {
+			if watch.RentChanged(q.Rent, p.Rent) {
 				r.OldRent, r.Rent = money(p.Rent), moved(q.Rent, p.Rent)
 			}
 			if q.Setup != p.Setup {
@@ -649,8 +644,9 @@ func moved(cur, prev float64) cell {
 	return cell{Text: money(cur), Class: "x down"}
 }
 
-func tiles(d pageData, wanted, scope []watch.Variant, preds map[string]predict.Prediction, s watch.State,
-	now time.Time) []tile {
+// changes is scope's whole stock log: the page's Activity is cut, the median needs all of it.
+func tiles(d pageData, wanted, scope []watch.Variant, changes []watch.Change, preds map[string]predict.Prediction,
+	s watch.State, now time.Time) []tile {
 	inStock := tile{Label: "Wanted in stock", Value: strconv.Itoa(len(d.Wanted)), Highlight: len(d.Wanted) > 0}
 	var where []string
 	for _, r := range d.Wanted {
@@ -746,7 +742,7 @@ func tiles(d pageData, wanted, scope []watch.Variant, preds map[string]predict.P
 
 	var n24 int
 	var lens []time.Duration
-	for _, c := range s.Changes(inScope(scope)) { // not d.Changes: that list is cut for the page
+	for _, c := range changes {
 		if now.Sub(c.At) <= 24*time.Hour {
 			n24++
 		}
@@ -764,12 +760,13 @@ func tiles(d pageData, wanted, scope []watch.Variant, preds map[string]predict.P
 
 // almost are the servers new in the last 7 days that are just above a wish: priced for the first time this week,
 // after the first day of tracking (the first catalog prices everything).
-func (d *pageData) almost(scope []watch.Variant, c watch.Config, s watch.State, now time.Time) []almostRow {
+// near is the rule each just-above variant misses, by FQN.
+func (d *pageData) almost(scope []watch.Variant, near map[string]string, s watch.State, now time.Time) []almostRow {
 	var out []almostRow
 	for _, v := range scope {
-		why, near := c.NearMiss(v)
+		why, ok := near[v.FQN]
 		ps := s.Prices[v.FQN]
-		if !near || !watch.JustListed(ps, s.Since, now) {
+		if !ok || !watch.JustListed(ps, s.Since, now) {
 			continue
 		}
 		out = append(out, almostRow{row: d.row(v, s, now), Why: why, Listed: ps[0].At})
@@ -790,10 +787,10 @@ func rule(w watch.Want, unknown []string) []cell {
 		add(pl)
 	}
 	if w.RAMMin > 0 {
-		add("RAM ≥ " + itoa(w.RAMMin) + " GB")
+		add("RAM ≥ " + strconv.Itoa(w.RAMMin) + " GB")
 	}
 	if w.RAMMax > 0 {
-		add("RAM ≤ " + itoa(w.RAMMax) + " GB")
+		add("RAM ≤ " + strconv.Itoa(w.RAMMax) + " GB")
 	}
 	if w.Disk != "" {
 		add(strings.ToUpper(w.Disk))
@@ -921,5 +918,4 @@ func thousands(n int) string {
 	return s
 }
 
-func itoa(n int) string     { return strconv.Itoa(n) }
 func ftoa(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }

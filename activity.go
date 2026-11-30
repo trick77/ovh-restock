@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,13 +27,18 @@ type activityRow struct {
 	DCs         []cell
 	After       string // out: "after 3h 6m"; in: "just above" for an unwanted server
 	Delivery    cell   // in: the push about it
-	Text        string // digest: "Weekly digest · week 47"; imported push: its server line. Never the pushed text (user)
+	Text        string // digest: "Weekly digest · week 47". Never the pushed text (user)
 
 	stayed time.Duration // out: the longest stay among its DCs
+	dcs    []string      // the DCs behind DCs, unshortened
 }
 
-// activity is the log of scope's stock and prices plus the events, newest first.
-func activity(scope []watch.Variant, c watch.Config, s watch.State, now time.Time) []activityRow {
+func (r *activityRow) addDC(dc string, c cell) {
+	r.dcs, r.DCs = append(r.dcs, dc), append(r.DCs, c)
+}
+
+// activity is the log of scope's stock (changes, scope's stock log) and prices plus the events, newest first.
+func activity(scope []watch.Variant, changes []watch.Change, c watch.Config, s watch.State, now time.Time) []activityRow {
 	byFQN := make(map[string]watch.Variant, len(scope))
 	for _, v := range scope {
 		byFQN[v.FQN] = v
@@ -44,7 +50,7 @@ func activity(scope []watch.Variant, c watch.Config, s watch.State, now time.Tim
 	}
 	var out []activityRow
 	at := map[key]int{} // the row of a poll's in or out of one server
-	for _, ch := range s.Changes(inScope(scope)) {
+	for _, ch := range changes {
 		k := key{ch.At.Unix(), ch.FQN, ch.In}
 		i, ok := at[k]
 		if !ok {
@@ -66,16 +72,14 @@ func activity(scope []watch.Variant, c watch.Config, s watch.State, now time.Tim
 			i = len(out) - 1
 			at[k] = i
 		}
-		dc := cell{Text: shortDC(ch.DC), Class: "pill", Title: ch.DC}
 		if ch.In {
-			dc.Class, dc.Title = "pill on", ch.DC+": 1H"
-			if ch.Slow {
-				dc.Class, dc.Title = "pill slow", ch.DC+": 72H"
-			}
-		} else if ch.For >= out[i].stayed { // several DCs out at once: the longest stay
+			out[i].addDC(ch.DC, dcPill(ch.DC, ch.Slow))
+			continue
+		}
+		if ch.For >= out[i].stayed { // several DCs out at once: the longest stay
 			out[i].stayed, out[i].After = ch.For, "after "+compact(ch.For)
 		}
-		out[i].DCs = append(out[i].DCs, dc)
+		out[i].addDC(ch.DC, cell{Text: shortDC(ch.DC), Class: "pill", Title: ch.DC})
 	}
 	// A push is never a line of its own (user): its delivery is a pill on the "in" it was about. That is the arrival
 	// at the push's poll, else the server's latest arrival before it (it came in unseen, or turned wanted while in
@@ -113,8 +117,8 @@ func activity(scope []watch.Variant, c watch.Config, s watch.State, now time.Tim
 				// A DC that came in unseen at the same poll (a quiet span) has no "in" of its own, but the push
 				// named it: the line shows every DC the push did.
 				for _, d := range it.DCs {
-					if !slices.ContainsFunc(out[i].DCs, func(x cell) bool { return x.Title == d.DC+": 1H" || x.Title == d.DC+": 72H" }) {
-						out[i].DCs = append(out[i].DCs, itemDC(d))
+					if !slices.Contains(out[i].dcs, d.DC) {
+						out[i].addDC(d.DC, dcPill(d.DC, d.Slow))
 					}
 				}
 			}
@@ -124,7 +128,7 @@ func activity(scope []watch.Variant, c watch.Config, s watch.State, now time.Tim
 		ps := s.Prices[v.FQN]
 		for i := 1; i < len(ps); i++ {
 			// A setup-only change is in the price table; here it would read "18.99 → 18.99".
-			if now.Sub(ps[i].At) > watch.Window || ps[i].Rent == ps[i-1].Rent {
+			if now.Sub(ps[i].At) > watch.Window || !watch.RentChanged(ps[i].Rent, ps[i-1].Rent) {
 				continue
 			}
 			r := activityRow{At: ps[i].At, FQN: v.FQN, Kind: "price", Name: v.Label(), Code: code(v.Name, v.PlanCode),
@@ -143,12 +147,12 @@ func activity(scope []watch.Variant, c watch.Config, s watch.State, now time.Tim
 	return out[:min(len(out), maxActivity)]
 }
 
-// itemDC is a pushed DC as a pill: 1H or 72H.
-func itemDC(d watch.ItemDC) cell {
-	if d.Slow {
-		return cell{Text: shortDC(d.DC), Class: "pill slow", Title: d.DC + ": 72H"}
+// dcPill is a DC in stock as a pill: 1H, or 72H when slow.
+func dcPill(dc string, slow bool) cell {
+	if slow {
+		return cell{Text: shortDC(dc), Class: "pill slow", Title: dc + ": 72H"}
 	}
-	return cell{Text: shortDC(d.DC), Class: "pill on", Title: d.DC + ": 1H"}
+	return cell{Text: shortDC(dc), Class: "pill on", Title: dc + ": 1H"}
 }
 
 // spec is a server's short line: "Xeon-E3 1230 v6 · 16 GB · 2×450GB NVME".
@@ -158,7 +162,7 @@ func spec(v watch.Variant) string {
 		p = append(p, shortCPU(v.CPU))
 	}
 	if v.RAM > 0 {
-		p = append(p, itoa(v.RAM)+" GB")
+		p = append(p, strconv.Itoa(v.RAM)+" GB")
 	}
 	if d := v.DiskText(); d != "" {
 		p = append(p, d)
