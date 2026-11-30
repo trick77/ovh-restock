@@ -117,7 +117,7 @@ func TestJudge(t *testing.T) {
 	r = rand.New(rand.NewPCG(6, 6))
 	reg := Of(synth(every(r, 9*24*time.Hour, 12*time.Hour), time.Hour), fqn, nowT)
 	ia := evidenceIns(answer{Pattern: true, Kind: Interval, Confidence: "medium", EveryHours: reg.Gaps().Median,
-		SpreadHours: 12, Summary: "about every 9 days"}, reg)
+		Summary: "about every 9 days"}, reg)
 	if p := judge(ia, reg, zurich); !p.Pattern || p.Every <= 0 {
 		t.Errorf("regular interval dropped: %+v (gaps %+v)", p, reg.Gaps())
 	}

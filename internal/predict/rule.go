@@ -73,14 +73,13 @@ type Prediction struct {
 
 // answer is the LLM's reply, as the schema asks.
 type answer struct {
-	Pattern     bool    `json:"pattern"`
-	Kind        string  `json:"kind"`
-	Summary     string  `json:"summary"`
-	Evidence    []int   `json:"evidence"`
-	Slots       []aslot `json:"slots"`
-	EveryHours  float64 `json:"every_hours"`
-	SpreadHours float64 `json:"spread_hours"`
-	Confidence  string  `json:"confidence"`
+	Pattern    bool    `json:"pattern"`
+	Kind       string  `json:"kind"`
+	Summary    string  `json:"summary"`
+	Evidence   []int   `json:"evidence"`
+	Slots      []aslot `json:"slots"`
+	EveryHours float64 `json:"every_hours"`
+	Confidence string  `json:"confidence"`
 }
 
 type aslot struct {
@@ -93,7 +92,7 @@ type aslot struct {
 var schema = map[string]any{
 	"type":                 "object",
 	"additionalProperties": false,
-	"required":             []string{"pattern", "kind", "summary", "evidence", "slots", "every_hours", "spread_hours", "confidence"},
+	"required":             []string{"pattern", "kind", "summary", "evidence", "slots", "every_hours", "confidence"},
 	"properties": map[string]any{
 		"pattern":  map[string]any{"type": "boolean"},
 		"kind":     map[string]any{"type": "string", "enum": []string{Weekly, Daily, Interval, None}},
@@ -107,9 +106,8 @@ var schema = map[string]any{
 				"to":   map[string]any{"type": "string"},
 			},
 		}},
-		"every_hours":  map[string]any{"type": "number"},
-		"spread_hours": map[string]any{"type": "number"},
-		"confidence":   map[string]any{"type": "string", "enum": []string{"low", "medium", "high"}},
+		"every_hours": map[string]any{"type": "number"},
+		"confidence":  map[string]any{"type": "string", "enum": []string{"low", "medium", "high"}},
 	},
 }
 
@@ -175,7 +173,7 @@ func check(a answer, h History, loc *time.Location, p *Prediction) error {
 			return errors.New("interval beyond the horizon")
 		}
 		// At least an hour either side: perfectly regular gaps and a spread of 0 would make a window of no width.
-		spread := math.Min(math.Max(math.Max(a.SpreadHours, (g.P75-g.P25)/2), 1), every/2)
+		spread := math.Min(math.Max((g.P75-g.P25)/2, 1), every/2)
 		p.Every = time.Duration(every * float64(time.Hour))
 		p.Spread = time.Duration(spread * float64(time.Hour))
 		p.Anchor = h.Ins[len(h.Ins)-1]
