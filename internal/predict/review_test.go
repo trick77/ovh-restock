@@ -68,6 +68,31 @@ func TestRollSkipsUnwatched(t *testing.T) {
 	}
 }
 
+func TestRollWaitsForSlack(t *testing.T) {
+	h := tueThu(7)
+	p := judge(evidenceIns(weeklyAnswer(), h), h, zurich)
+	p.roll(h, nowT, zurich) // Wednesday noon: next is Thursday 05:30–07:00
+	thu := p.Next
+	h.Polled = []watch.Span{{From: nowT.Add(-watch.Keep), To: time.Date(2026, 12, 2, 0, 0, 0, 0, zurich)}}
+	h.Ins = append(h.Ins, thu.To.Add(10*time.Minute))
+	// Inside the slack: not scored yet, the page already shows Tuesday.
+	p.roll(h, thu.To.Add(2*time.Minute), zurich)
+	if p.Tries != 0 || !p.Next.From.Equal(thu.From) {
+		t.Fatalf("scored inside the slack: %d of %d, next %s", p.Hits, p.Tries, p.Next.From)
+	}
+	if up := p.Upcoming(thu.To.Add(2*time.Minute), zurich); up.From.Weekday() != time.Tuesday {
+		t.Errorf("upcoming in slack %s, want Tuesday", up.From)
+	}
+	if up := p.Upcoming(thu.From, zurich); !up.From.Equal(thu.From) {
+		t.Errorf("upcoming before end %s, want %s", up.From, thu.From)
+	}
+	// Slack over: the arrival 10 min late is a hit.
+	p.roll(h, thu.To.Add(31*time.Minute), zurich)
+	if p.Hits != 1 || p.Tries != 1 || p.Next.From.Weekday() != time.Tuesday {
+		t.Errorf("after slack: %d of %d, next %s", p.Hits, p.Tries, p.Next.From)
+	}
+}
+
 func TestFailedCallWaits(t *testing.T) {
 	s, _ := service(t, "not json")
 	st := synth(weekly(rand.New(rand.NewPCG(13, 1)), []time.Weekday{time.Tuesday}, 6, 0, 10*time.Minute, 0), time.Hour)

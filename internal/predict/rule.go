@@ -282,13 +282,14 @@ func dayName(wd int) string {
 	return days[wd]
 }
 
-// roll sets p.Next to the first window that hasn't ended at now, and counts every window that ended since the last
-// roll as a try, a hit when an arrival fell in it.
+// roll sets p.Next to the first window whose slack hasn't ended at now, and counts every window whose slack ended
+// since the last roll as a try, a hit when an arrival fell in it. Scored only after the slack: an arrival up to
+// slotSlack past the window's end still counts.
 func (p *Prediction) roll(h History, now time.Time, loc *time.Location) {
 	if !p.Pattern {
 		return
 	}
-	for !p.Next.To.IsZero() && !p.Next.To.After(now) {
+	for !p.Next.To.IsZero() && !p.Next.To.Add(slotSlack).After(now) {
 		// Only a window polls watched counts: one that passed while the service was down or OVH unreachable says
 		// nothing either way.
 		if h.covered(p.Next) {
@@ -302,6 +303,15 @@ func (p *Prediction) roll(h History, now time.Time, loc *time.Location) {
 	if p.Next.To.IsZero() {
 		p.Next = p.after(now, loc)
 	}
+}
+
+// Upcoming is the window the page shows: Next may be a window that ended but whose slack is still open (not yet
+// scored), the page shows the one after.
+func (p Prediction) Upcoming(now time.Time, loc *time.Location) Window {
+	if p.Next.To.IsZero() || p.Next.To.After(now) {
+		return p.Next
+	}
+	return p.after(p.Next.To, loc)
 }
 
 // after is the first window ending after t.
@@ -349,9 +359,10 @@ func (w Window) caught(t time.Time) bool {
 	return !t.Before(w.From.Add(-slotSlack)) && !t.After(w.To.Add(slotSlack))
 }
 
-// covered tells whether polls watched all of w.
+// covered tells whether polls watched all of w and its trailing slotSlack.
 func (h History) covered(w Window) bool {
-	return slices.ContainsFunc(h.Polled, func(p watch.Span) bool { return !p.From.After(w.From) && !p.To.Before(w.To) })
+	end := w.To.Add(slotSlack)
+	return slices.ContainsFunc(h.Polled, func(p watch.Span) bool { return !p.From.After(w.From) && !p.To.Before(end) })
 }
 
 // clockOn is minute-of-day m on day's date, local wall-clock time.
