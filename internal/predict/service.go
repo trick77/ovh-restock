@@ -255,7 +255,10 @@ type try struct {
 
 // carry keeps the hit record when a new answer states the same rule: every restock asks again, and the rate must
 // build up over many of them. The old prediction is settled first: windows that ended since the last poll are
-// counted, and an open window an arrival already fell in counts as a hit (the new answer moves Next past it).
+// counted, and an open window an arrival already fell in counts as a hit. The new answer was rolled from now and
+// usually holds that same open window as Next: it moves on to the window after, or a later roll counts it again.
+// A started window nothing fell in yet (open, or ended with its slack still running) is handed over as Next: the
+// new answer, rolled from now, may already be past it, and a later roll must still score it.
 // A different rule starts afresh.
 func carry(old, p Prediction, h History, now time.Time, loc *time.Location) Prediction {
 	if !old.Pattern || !p.Pattern || old.Kind != p.Kind || !slices.Equal(old.Slots, p.Slots) ||
@@ -263,9 +266,16 @@ func carry(old, p Prediction, h History, now time.Time, loc *time.Location) Pred
 		return p
 	}
 	old.roll(h, now, loc)
-	if w := old.Next; !w.From.IsZero() && !w.From.After(now) && slices.ContainsFunc(h.Ins, w.caught) {
-		old.Hits++
-		old.Tries++
+	if w := old.Next; !w.From.IsZero() && !w.From.After(now) {
+		if slices.ContainsFunc(h.Ins, w.caught) {
+			old.Hits++
+			old.Tries++
+			if !p.Next.From.IsZero() && !p.Next.From.After(now) {
+				p.Next = p.after(p.Next.To, loc)
+			}
+		} else {
+			p.Next = w
+		}
 	}
 	p.Hits, p.Tries = old.Hits, old.Tries
 	return p
