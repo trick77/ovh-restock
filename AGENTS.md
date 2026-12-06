@@ -69,7 +69,7 @@ migrate). Page: `html/template` + one inline script, no framework: SSE live swap
 
 - Commit subjects + PR titles: Go style `area: what` (e.g. `watch: drop sold-out pairs`), gated by ship; release
   notes group by area.
-- Fresh clone: `ship hooks` before the first push (check, conform and init install it too); without the pre-push hook a push skips the gate.
+- Fresh clone: `make hooks` before the first push (no Makefile: `go run github.com/trick77/ship@master hooks`; check, conform and init install it too); without the pre-push hook a push skips the gate.
 - Name OVH restock (ovh-availability-check until 0.2.1). README screenshot: live stock + seeded sample history.
 
 ## User choices
