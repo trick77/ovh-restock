@@ -10,9 +10,11 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/trick77/ship/kit/waittest"
 	"github.com/trick77/toolkit/notify"
 
 	"github.com/trick77/ovh-restock/internal/ovh"
@@ -104,7 +106,7 @@ func newHook(t *testing.T) (*hook, string) {
 // waitFor waits for a body holding s and returns it; the start's test push and the restock push come in either order.
 func (h *hook) waitFor(t *testing.T, s string) string {
 	t.Helper()
-	deadline := time.After(10 * time.Second)
+	ctx := waittest.Context(t)
 	for {
 		h.mu.Lock()
 		for _, b := range h.bodies {
@@ -116,7 +118,7 @@ func (h *hook) waitFor(t *testing.T, s string) string {
 		h.mu.Unlock()
 		select {
 		case <-h.got:
-		case <-deadline:
+		case <-ctx.Done():
 			t.Fatalf("no push holding %q", s)
 		}
 	}
@@ -141,12 +143,31 @@ func TestServePushesOnce(t *testing.T) {
 	data, _ := dirs(t, `{"datacenters":["gra","rbx"],"want":[{"ram_max_gb":32,"disk":"nvme","price_max_eur":20}]}`)
 
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- serve(ctx, "127.0.0.1:0", false, false) }()
 	body := h.waitFor(t, "KS-2")
 	h.waitFor(t, "Test push, sent at every start")
+	// The hook has the body before serve has the answer: a cancel in between counts the test push as not taken, and
+	// the restart below would send it again.
+	db, err := store.Open(t.Context(), data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	marked := func(url string) bool {
+		took, err := db.Hello(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return !took[urlKey(url)].IsZero()
+	}
+	waittest.For(t, "test push marked as taken", func() bool {
+		stillServing(t, done)
+		return marked(url)
+	})
 	cancel()
-	if err := <-done; err != nil {
+	if err := waittest.Recv(t, "serve's end", done); err != nil {
 		t.Fatalf("serve: %v", err)
 	}
 	if len(h.bodies) != 2 {
@@ -164,13 +185,44 @@ func TestServePushesOnce(t *testing.T) {
 	}
 
 	// A restart with the same stock pushes nothing, and minutes after the last test push it sends none either.
-	ctx, cancel = context.WithCancel(context.Background())
-	go func() { done <- serve(ctx, "127.0.0.1:0", false, false) }()
-	time.Sleep(time.Second)
-	cancel()
-	<-done
+	// Its first poll is over once polled_at is written: set back first, the restart may poll within the same second.
+	// Its test pushes are over once a channel added at the restart is marked: the marks are saved after every send.
+	if _, err := db.DB.ExecContext(t.Context(), `UPDATE meta SET polled_at = polled_at - 1`); err != nil {
+		t.Fatal(err)
+	}
+	before := load(t, data).PolledAt
+	added, addedURL := newHook(t)
+	t.Setenv("BACKEND_NOTIFY_URLS", url+" "+addedURL)
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	defer cancel2()
+	go func() { done <- serve(ctx2, "127.0.0.1:0", false, false) }()
+	waittest.For(t, "restart's first poll and test push", func() bool {
+		stillServing(t, done)
+		s, err := db.Load(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.PolledAt.After(before) && marked(addedURL)
+	})
+	cancel2()
+	if err := waittest.Recv(t, "restarted serve's end", done); err != nil {
+		t.Fatalf("restarted serve: %v", err)
+	}
 	if len(h.bodies) != 2 {
 		t.Errorf("pushed again after a restart: %q", h.bodies[2:])
+	}
+	if len(added.bodies) != 1 {
+		t.Errorf("added channel got %q, want the test push alone", added.bodies)
+	}
+}
+
+// stillServing fails the test with serve's error when serve ended before it was told to.
+func stillServing(t *testing.T, done <-chan error) {
+	t.Helper()
+	select {
+	case err := <-done:
+		t.Fatalf("serve ended early: %v", err)
+	default:
 	}
 }
 
@@ -193,10 +245,27 @@ func TestServeWithoutChannel(t *testing.T) {
 	apiBase = fakeOVH(t).URL
 	t.Setenv("BACKEND_NOTIFY_URLS", "")
 	data, _ := dirs(t, `{"datacenters":["gra","rbx"],"want":[{"plans":["ks-2"],"ram_max_gb":32}]}`)
-	// The first poll runs at start; the database is read once serve is done with it.
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	// Opened before serve starts, so the two never migrate the fresh database at the same time.
+	db, err := store.Open(t.Context(), data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	if err := serve(ctx, "127.0.0.1:0", false, false); err != nil {
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, "127.0.0.1:0", false, false) }()
+	// The first poll runs at start.
+	waittest.For(t, "restock event stored", func() bool {
+		stillServing(t, done)
+		s, err := db.Load(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(s.Events) > 0
+	})
+	cancel()
+	if err := waittest.Recv(t, "serve's end", done); err != nil {
 		t.Fatal(err)
 	}
 	s := load(t, data)
@@ -394,7 +463,49 @@ func TestServeRefusesBadConfig(t *testing.T) {
 }
 
 func TestPollFailureKeepsState(t *testing.T) {
+	// The catalog loads: without one a poll decides nothing, whatever the availability call gave.
+	up := fakeOVH(t).Config.Handler
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/availabilities") {
+			http.Error(w, "down", http.StatusBadGateway)
+			return
+		}
+		up.ServeHTTP(w, r)
+	}))
+	defer down.Close()
+	data := t.TempDir()
+	db, err := store.Open(t.Context(), data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Save(t.Context(), watch.State{}, watch.State{Notified: []string{"x@gra"}}); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	state, err := db.Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := ovh.NewClient()
+	client.Base = down.URL
+	w := &watcher{cfg: watch.Config{Datacenters: []string{"gra"}, Interval: watch.Duration(time.Minute),
+		Want: []watch.Want{{RAMMax: 64}}}, client: client, db: db, state: state, saved: state}
+	w.poll(t.Context())
+	if w.catalog == nil || w.pollErr == "" {
+		t.Fatalf("catalog loaded %v, poll error %q: want a catalog and a failed poll", w.catalog != nil, w.pollErr)
+	}
+	if len(w.state.Notified) != 1 {
+		t.Errorf("failed poll changed the state in memory: %v", w.state)
+	}
+	if s := load(t, data); len(s.Notified) != 1 {
+		t.Errorf("failed poll changed the state: %v", s)
+	}
+}
+
+func TestServeAPIDown(t *testing.T) {
+	var hits atomic.Int32
 	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
 		http.Error(w, "down", http.StatusBadGateway)
 	}))
 	defer down.Close()
@@ -405,17 +516,24 @@ func TestPollFailureKeepsState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer func() { _ = db.Close() }()
 	if err := db.Save(t.Context(), watch.State{}, watch.State{Notified: []string{"x@gra"}}); err != nil {
 		t.Fatal(err)
 	}
-	_ = db.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	if err := serve(ctx, "127.0.0.1:0", false, false); err != nil {
-		t.Fatal(err)
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, "127.0.0.1:0", false, false) }()
+	waittest.For(t, "first API request", func() bool {
+		stillServing(t, done)
+		return hits.Load() > 0
+	})
+	cancel()
+	if err := waittest.Recv(t, "serve's end", done); err != nil {
+		t.Fatalf("serve: %v", err)
 	}
-	if s := load(t, data); len(s.Notified) != 1 {
-		t.Errorf("failed poll changed the state: %v", s)
+	if s := load(t, data); len(s.Notified) != 1 || s.Notified[0] != "x@gra" {
+		t.Errorf("state %+v", s)
 	}
 }
 
