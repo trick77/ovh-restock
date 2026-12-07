@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/trick77/ship/kit/waittest"
 	"github.com/trick77/toolkit/llmwire/llmwiretest"
 
 	"github.com/trick77/ovh-restock/internal/ovh"
@@ -212,16 +213,11 @@ func TestBudgetRefusalNotTried(t *testing.T) {
 
 func waitIdle(t *testing.T, s *Service) {
 	t.Helper()
-	for range 200 {
+	waittest.For(t, "worker idle", func() bool {
 		s.mu.Lock()
-		busy := len(s.queued) > 0
-		s.mu.Unlock()
-		if !busy {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("worker stuck")
+		defer s.mu.Unlock()
+		return len(s.queued) == 0
+	})
 }
 
 func TestZeroBudgetIsOff(t *testing.T) {

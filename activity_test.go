@@ -2,10 +2,14 @@ package main
 
 import (
 	"bufio"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/trick77/ship/kit/waittest"
 
 	"github.com/trick77/ovh-restock/internal/ovh"
 	"github.com/trick77/ovh-restock/internal/watch"
@@ -56,7 +60,11 @@ func TestEvents(t *testing.T) {
 	w := &watcher{hub: newHub()}
 	srv := httptest.NewServer(w.routes())
 	defer srv.Close()
-	resp, err := srv.Client().Get(srv.URL + "/events")
+	req, err := http.NewRequestWithContext(waittest.Context(t), http.MethodGet, srv.URL+"/events", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := srv.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,20 +72,16 @@ func TestEvents(t *testing.T) {
 	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/event-stream") {
 		t.Fatalf("content type %q", ct)
 	}
-	for w.hub.Len() == 0 {
-		time.Sleep(10 * time.Millisecond)
-	}
+	waittest.For(t, "stream subscribed", func() bool { return w.hub.Len() > 0 })
 	w.published()
 	r := bufio.NewReader(resp.Body)
 	line, err := r.ReadString('\n')
 	if err != nil || line != "event: poll\n" {
 		t.Errorf("first line %q %v", line, err)
 	}
-	// Shutdown closes every stream.
+	// Shutdown closes every stream: it ends, not the request's deadline.
 	w.hub.Close()
-	for {
-		if _, err := r.ReadString('\n'); err != nil {
-			break
-		}
+	if _, err := io.Copy(io.Discard, r); err != nil {
+		t.Errorf("stream after shutdown: %v", err)
 	}
 }
