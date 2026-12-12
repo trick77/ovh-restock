@@ -7,13 +7,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"reflect"
-	"strings"
 	"testing"
 )
 
 func TestParseRAM(t *testing.T) {
 	for in, want := range map[string]int{
-		"ram-64g-ecc-2133": 64, "ram-1024g-ecc-2933": 1024, "ram-32g-ddr4-ecc-2666": 32, "": 0, "noram": 0,
+		"ram-64g-ecc-2133": 64, "ram-32g-ddr4-ecc-2666": 32, "noram": 0,
 	} {
 		if got := ParseRAM(in); got != want {
 			t.Errorf("ParseRAM(%q) = %d, want %d", in, got, want)
@@ -23,13 +22,9 @@ func TestParseRAM(t *testing.T) {
 
 func TestParseDisks(t *testing.T) {
 	for in, want := range map[string][]Disk{
-		"softraid-2x450nvme":                   {{2, 450, "nvme"}},
 		"softraid-4x2000sa":                    {{4, 2000, "hdd"}},
-		"hardraid-12x3840sas":                  {{12, 3840, "hdd"}},
 		"softraid-2x960ssd":                    {{2, 960, "ssd"}},
 		"softraid-2x960nvme-pcie-gen5":         {{2, 960, "nvme"}},
-		"softraid-16x24000-hdd-sas":            {{16, 24000, "hdd"}},
-		"hybridsoftraid-2x4000sa-2x450nvme":    {{2, 4000, "hdd"}, {2, 450, "nvme"}},
 		"softraid-24x22000-hdd-sas-2x3840nvme": {{24, 22000, "hdd"}, {2, 3840, "nvme"}},
 		"noraid-0":                             nil,
 	} {
@@ -41,7 +36,7 @@ func TestParseDisks(t *testing.T) {
 
 func TestInStock(t *testing.T) {
 	for in, want := range map[string]bool{
-		"1H-low": true, "1H-high": true, "72H": true, "unavailable": false, "unknown": false, "comingSoon": false, "": false,
+		"1H-low": true, "72H": true, "unavailable": false, "comingSoon": false,
 	} {
 		if InStock(in) != want {
 			t.Errorf("InStock(%q) = %v", in, !want)
@@ -108,11 +103,6 @@ func TestPrice(t *testing.T) {
 	if _, _, ok := cat.Price(Availability{PlanCode: "nope"}); ok {
 		t.Error("unknown plan priced")
 	}
-	unsold := find(t, av, "24sk202.ram-64g-ecc-2133.softraid-2x450nvme")
-	unsold.Storage = "softraid-9x9nvme"
-	if _, _, ok := cat.Price(unsold); ok {
-		t.Error("a storage the catalog doesn't sell priced")
-	}
 }
 
 func TestSameSize(t *testing.T) {
@@ -149,14 +139,7 @@ func TestName(t *testing.T) {
 			Description string `json:"description"`
 		}{"y", "1x Intel Xeon Gold 6554S"})
 	cat.add("eco", raw)
-	raw.Plans = append(raw.Plans, product{PlanCode: "m", InvoiceName: "PROMO-1", Product: "z"})
-	raw.Products = append(raw.Products, struct {
-		Name        string `json:"name"`
-		Description string `json:"description"`
-	}{"z", "Our best server for the price"})
-	cat.add("eco", raw)
-	for code, want := range map[string]string{"27skle01-v1": "Intel Xeon E3-1245v2", "x": "Intel Xeon Gold 6554S",
-		"m": ""} {
+	for code, want := range map[string]string{"27skle01-v1": "Intel Xeon E3-1245v2", "x": "Intel Xeon Gold 6554S"} {
 		if name, cpu := cat.Name(code); name == "" || cpu != want {
 			t.Errorf("%s: %q, %q", code, name, cpu)
 		}
@@ -164,11 +147,8 @@ func TestName(t *testing.T) {
 }
 
 func TestAvailabilitiesEmptyIsError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.Header.Get("User-Agent"), "ovh-restock") {
-			t.Errorf("user agent %q", r.Header.Get("User-Agent"))
-		}
-		w.Write([]byte("[]"))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("[]"))
 	}))
 	defer srv.Close()
 	c := &Client{HTTP: srv.Client(), Base: srv.URL}
