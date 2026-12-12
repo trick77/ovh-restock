@@ -47,7 +47,6 @@ services:
       # The all-variants page is ~3 MB of HTML.
       traefik.http.routers.ovh-restock.middlewares: ovh-restock-compress
       traefik.http.middlewares.ovh-restock-compress.compress: "true"
-      com.centurylinklabs.watchtower.enable: "false"
       ship.deploy: "true"
 
 networks:
