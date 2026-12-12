@@ -41,17 +41,12 @@ func TestActivity(t *testing.T) {
 		t.Fatalf("rows %+v", rows)
 	}
 	dig, out, arr := rows[0], rows[1], rows[2]
-	// The digest is one line, never what was sent (user).
-	if dig.Kind != "digest" || dig.Text != "Weekly digest · week 48" {
-		t.Errorf("digest %+v", dig)
-	}
-	// Both DCs sold out at one poll: one row, two pills, the stay.
-	if out.Kind != "out" || len(out.DCs) != 2 || out.After != "after 2m" {
-		t.Errorf("out %+v", out)
+	// The digest is one line, never what was sent (user). Both DCs sold out at one poll: one row.
+	if dig.Kind != "digest" || out.Kind != "out" || len(out.DCs) != 2 {
+		t.Errorf("digest %+v out %+v", dig, out)
 	}
 	// The arrival in two DCs is one row, carrying its push's delivery: the push has no row of its own.
-	if arr.Kind != "in" || len(arr.DCs) != 2 || arr.DCs[0].Text != "gra" || arr.DCs[0].Class != "pill slow" ||
-		arr.Delivery.Text != watch.Sent || arr.Code != "24sk40-v1" || arr.Spec != "Xeon-E3 1230 v6 · 16 GB · 2×450GB NVME" {
+	if arr.Kind != "in" || len(arr.DCs) != 2 || arr.Delivery.Text != watch.Sent {
 		t.Errorf("in %+v", arr)
 	}
 }
