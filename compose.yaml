@@ -48,7 +48,7 @@ services:
       traefik.http.routers.ovh-restock.middlewares: ovh-restock-compress
       traefik.http.middlewares.ovh-restock-compress.compress: "true"
       com.centurylinklabs.watchtower.enable: "false"
-      diun.enable: "false"
+      ship.deploy: "true"
 
 networks:
   traefik:
