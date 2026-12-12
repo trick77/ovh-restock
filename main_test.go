@@ -295,6 +295,10 @@ func TestNotifyURLsOff(t *testing.T) {
 	if _, off, _ := notifyURLs("!smtp:user:s3cret@mail.example.com"); len(off) != 1 || strings.Contains(off[0], "s3cret") {
 		t.Errorf("typo leaks: %v", off)
 	}
+	// A lone "!" would leave the next URL on.
+	if _, _, err := notifyURLs("! smtp://u:p@mail.example.com"); err == nil {
+		t.Error("lone ! accepted")
+	}
 }
 
 func TestHello(t *testing.T) {

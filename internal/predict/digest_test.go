@@ -19,6 +19,7 @@ func TestDigestDue(t *testing.T) {
 	}{
 		{sun.Add(-time.Minute), sun.AddDate(0, 0, -1), false}, // Sunday 17:59: not yet
 		{sun, sun.AddDate(0, 0, -1), true},                    // 18:00 sharp
+		{sun.Add(3 * time.Hour), sun, false},                  // already sent
 		{sun.AddDate(0, 0, 2), sun.AddDate(0, 0, -7), true},   // missed while down: sent late
 	} {
 		if got := DigestDue(tc.now, tc.last, zurich); got != tc.due {
