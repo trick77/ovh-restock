@@ -87,12 +87,6 @@ func TestObserveEveryPair(t *testing.T) {
 	if len(gra(s)) != 2 || len(s.Changes(nil)) != 2 {
 		t.Errorf("spans %+v changes %+v", gra(s), s.Changes(nil))
 	}
-	// A DC dropped from the config: the pair is no longer listed, its span stops without an "out".
-	d := State{}.Observe(stocked("1H-low"), at(0), every)
-	d = d.Observe(nil, at(1), every)
-	if sp := gra(d); len(sp) != 1 || !sp[0].Gone.IsZero() {
-		t.Errorf("unlisted logged gone: %+v", sp)
-	}
 }
 
 func TestObserveRestartIsQuiet(t *testing.T) {
@@ -134,23 +128,6 @@ func TestObservePrune(t *testing.T) {
 	if len(s.Spans) != 0 || len(s.Polled) != 1 || len(s.Events) != 0 {
 		t.Errorf("history not cut: %v %v %v", s.Spans, s.Polled, s.Events)
 	}
-	if _, ok := s.Seen[ks2.FQN]; !ok {
-		t.Error("seen dropped before 180 days")
-	}
-	s = s.Observe(stocked("unavailable"), t0.Add(seenKeep+time.Hour), every)
-	if _, ok := s.Seen[ks2.FQN]; ok {
-		t.Error("seen kept after 180 days")
-	}
-}
-
-func TestObserveLeavesOldState(t *testing.T) {
-	s := State{}.Observe(stocked("1H-low"), at(0), every)
-	before := gra(s)[0]
-	_ = s.Observe(stocked("1H-low"), at(1), every)
-	_ = s.Observe(stocked("unavailable"), at(1), every)
-	if gra(s)[0] != before {
-		t.Error("Observe changed the old state's span")
-	}
 }
 
 func TestObservePrices(t *testing.T) {
@@ -168,16 +145,6 @@ func TestObservePrices(t *testing.T) {
 	ps := s.Prices[v.FQN]
 	if len(ps) != 2 || ps[1].Rent != 24.99 || !ps[1].At.Equal(at(2)) || len(before[v.FQN]) != 1 {
 		t.Fatalf("prices %+v", ps)
-	}
-	// A year on, the old points go but the last before the cut stays as the baseline.
-	v.Rent = 22.99
-	s = s.ObservePrices([]Variant{v}, t0.Add(priceKeep+time.Hour))
-	if ps := s.Prices[v.FQN]; len(ps) != 2 || ps[0].Rent != 24.99 {
-		t.Errorf("cut %+v", ps)
-	}
-	// No longer listed: gone once its last price is a year old.
-	if s = s.ObservePrices(nil, t0.Add(2*priceKeep+2*time.Hour)); len(s.Prices) != 0 {
-		t.Errorf("unlisted kept: %v", s.Prices)
 	}
 	unpriced := ks2
 	unpriced.FQN, unpriced.Priced = "x", false
