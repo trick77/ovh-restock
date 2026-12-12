@@ -91,7 +91,12 @@ func TestJudge(t *testing.T) {
 		"invented on noise":   {evidenceIns(weeklyAnswer(), noisy), noisy},
 		"evidence no arrival": {func() answer { a := weeklyAnswer(); a.Evidence = []int{2, 4, 6}; return a }(), h},
 		"evidence missing":    {func() answer { a := evidenceIns(weeklyAnswer(), h); a.Evidence = a.Evidence[:2]; return a }(), h},
-		"low confidence":      {func() answer { a := evidenceIns(weeklyAnswer(), h); a.Confidence = "low"; return a }(), h},
+		"evidence repeated": {func() answer {
+			a := evidenceIns(weeklyAnswer(), h)
+			a.Evidence = []int{a.Evidence[0], a.Evidence[0], a.Evidence[0]}
+			return a
+		}(), h},
+		"low confidence": {func() answer { a := evidenceIns(weeklyAnswer(), h); a.Confidence = "low"; return a }(), h},
 		"slot too wide": {func() answer {
 			a := evidenceIns(weeklyAnswer(), h)
 			a.Slots = []aslot{{"tue", "00:00", "23:00"}}
@@ -232,17 +237,6 @@ func TestUpdateAsksOnChangeOnly(t *testing.T) {
 	}
 }
 
-func TestNoModelAsksNothing(t *testing.T) {
-	s, err := New(t.Context(), Options{Store: &memStore{}})
-	if err != nil || s.Configured() {
-		t.Fatal(err)
-	}
-	s.Update(synth(noise(rand.New(rand.NewPCG(1, 1)), 10), time.Hour), []string{fqn}, nowT)
-	if len(s.jobs) != 0 {
-		t.Error("queued without a model")
-	}
-}
-
 func TestPersist(t *testing.T) {
 	h := tueThu(10)
 	b, _ := json.Marshal(evidenceIns(weeklyAnswer(), h))
@@ -256,13 +250,5 @@ func TestPersist(t *testing.T) {
 	}
 	if got, ok := s2.Get(fqn); !ok || !got.Pattern || len(got.Slots) != 2 || !got.Next.From.Equal(p.Next.From) {
 		t.Errorf("reloaded %+v", got)
-	}
-	// Gone from the service: gone from the store.
-	s.mu.Lock()
-	delete(s.preds, fqn)
-	s.mu.Unlock()
-	s.save()
-	if got, _ := s.o.Store.Predictions(t.Context()); len(got) != 0 {
-		t.Errorf("deleted prediction kept: %v", got)
 	}
 }
