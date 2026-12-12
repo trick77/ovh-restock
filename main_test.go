@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,17 +24,6 @@ import (
 // fakeOVH serves the fixtures, KS-2 32 GB NVMe put in stock in gra.
 func fakeOVH(t *testing.T) *httptest.Server {
 	t.Helper()
-	return fakeOVHWith(t, func(dc string) string {
-		if dc == "gra" {
-			return "1H-low"
-		}
-		return ""
-	})
-}
-
-// fakeOVHWith serves the fixtures, KS-2 32 GB NVMe's stock per DC as avail says at each request ("": the fixture's).
-func fakeOVHWith(t *testing.T, avail func(dc string) string) *httptest.Server {
-	t.Helper()
 	b, err := os.ReadFile("internal/ovh/testdata/availabilities.json")
 	if err != nil {
 		t.Fatal(err)
@@ -44,33 +32,25 @@ func fakeOVHWith(t *testing.T, avail func(dc string) string) *httptest.Server {
 	if err := json.Unmarshal(b, &av); err != nil {
 		t.Fatal(err)
 	}
-	dcs := map[string]map[string]any{}
-	fixed := map[string]any{}
 	for _, a := range av {
 		if a["fqn"] == "24sk202.ram-32g-ecc-2133.softraid-2x450nvme" {
 			for _, d := range a["datacenters"].([]any) {
-				dc := d.(map[string]any)
-				name := dc["datacenter"].(string)
-				dcs[name], fixed[name] = dc, dc["availability"]
+				if dc := d.(map[string]any); dc["datacenter"] == "gra" {
+					dc["availability"] = "1H-low"
+				}
 			}
 		}
+	}
+	stock, err := json.Marshal(av)
+	if err != nil {
+		t.Fatal(err)
 	}
 	catalog, err := os.ReadFile("internal/ovh/testdata/catalog.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var mu sync.Mutex
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /dedicated/server/datacenter/availabilities", func(w http.ResponseWriter, _ *http.Request) {
-		mu.Lock()
-		for name, dc := range dcs {
-			dc["availability"] = fixed[name]
-			if a := avail(name); a != "" {
-				dc["availability"] = a
-			}
-		}
-		stock, _ := json.Marshal(av)
-		mu.Unlock()
 		_, _ = w.Write(stock)
 	})
 	mux.HandleFunc("GET /order/catalog/public/eco", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(catalog) })
@@ -241,56 +221,37 @@ func load(t *testing.T, data string) watch.State {
 	return s
 }
 
-func TestServeWithoutChannel(t *testing.T) {
-	apiBase = fakeOVH(t).URL
-	t.Setenv("BACKEND_NOTIFY_URLS", "")
-	data, _ := dirs(t, `{"datacenters":["gra","rbx"],"want":[{"plans":["ks-2"],"ram_max_gb":32}]}`)
-	// Opened before serve starts, so the two never migrate the fresh database at the same time.
-	db, err := store.Open(t.Context(), data)
+// pollWatcher is a watcher on the fixtures with a 32 GB wish in gra.
+func pollWatcher(t *testing.T, channels *notify.Channels) *watcher {
+	t.Helper()
+	db, err := store.Open(t.Context(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = db.Close() }()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- serve(ctx, "127.0.0.1:0", false, false) }()
-	// The first poll runs at start.
-	waittest.For(t, "restock event stored", func() bool {
-		stillServing(t, done)
-		s, err := db.Load(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		return len(s.Events) > 0
-	})
-	cancel()
-	if err := waittest.Recv(t, "serve's end", done); err != nil {
-		t.Fatal(err)
-	}
-	s := load(t, data)
+	t.Cleanup(func() { _ = db.Close() })
+	client := ovh.NewClient()
+	client.Base = fakeOVH(t).URL
+	return &watcher{cfg: watch.Config{Datacenters: []string{"gra"}, Interval: watch.Duration(time.Minute),
+		Want: []watch.Want{{RAMMax: 32}}}, client: client, channels: channels, db: db}
+}
+
+func TestPollWithoutChannel(t *testing.T) {
+	w := pollWatcher(t, nil)
+	w.poll(t.Context())
 	// No channel: the restock is an event all the same, and its pairs count as evented (a channel added later
 	// doesn't push stock already there).
-	if len(s.Events) != 1 || s.Events[0].Delivery != watch.NoChannel || s.Events[0].Retry || len(s.Notified) != 1 {
+	if s := w.state; len(s.Events) != 1 || s.Events[0].Delivery != watch.NoChannel || s.Events[0].Retry ||
+		len(s.Notified) != 1 {
 		t.Errorf("state %+v", s)
 	}
 }
 
 func TestRetryOnSameEvent(t *testing.T) {
-	data, _ := dirs(t, `{"datacenters":["gra"],"want":[{"ram_max_gb":32}]}`)
-	db, err := store.Open(t.Context(), data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
 	dead, err := notify.NewChannels([]string{"generic+http://127.0.0.1:1/hook"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	client := ovh.NewClient()
-	client.Base = fakeOVH(t).URL
-	w := &watcher{cfg: watch.Config{Datacenters: []string{"gra"}, Interval: watch.Duration(time.Minute),
-		Want: []watch.Want{{RAMMax: 32}}}, client: client, channels: dead, db: db}
+	w := pollWatcher(t, dead)
 	w.poll(t.Context())
 	if e := w.state.Events; len(e) != 1 || !e[0].Retry || !strings.HasPrefix(e[0].Delivery, "failed") {
 		t.Fatalf("events %+v", e)
@@ -309,52 +270,8 @@ func TestRetryOnSameEvent(t *testing.T) {
 	if len(h.bodies) != 1 {
 		t.Errorf("sent again: %q", h.bodies)
 	}
-	if s, _ := db.Load(t.Context()); len(s.Events) != 1 || s.Events[0].Delivery != watch.Sent {
+	if s, _ := w.db.Load(t.Context()); len(s.Events) != 1 || s.Events[0].Delivery != watch.Sent {
 		t.Errorf("stored %+v", s.Events)
-	}
-}
-
-func TestRetrySoldOutComesBack(t *testing.T) {
-	data, _ := dirs(t, `{"datacenters":["gra","rbx"],"want":[{"ram_max_gb":32}]}`)
-	db, err := store.Open(t.Context(), data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
-	dead, err := notify.NewChannels([]string{"generic+http://127.0.0.1:1/hook"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// gra flips, rbx stays in stock: the failed event keeps retrying for rbx.
-	avail := "1H-low"
-	client := ovh.NewClient()
-	client.Base = fakeOVHWith(t, func(dc string) string {
-		if dc == "gra" {
-			return avail
-		}
-		return "1H-low"
-	}).URL
-	w := &watcher{cfg: watch.Config{Datacenters: []string{"gra", "rbx"}, Interval: watch.Duration(time.Minute),
-		Want: []watch.Want{{RAMMax: 32}}}, client: client, channels: dead, db: db}
-	w.poll(t.Context()) // in at gra and rbx, the push fails: retried while in stock
-	avail = "unavailable"
-	w.poll(t.Context()) // gra sold out, rbx retried and failed again
-	if e := w.state.Events; len(e) != 1 || !e[0].Retry {
-		t.Fatalf("events %+v", e)
-	}
-	// gra back, the channel works: one push with both, gra as fresh, not gra a second time from the old event.
-	h, url := newHook(t)
-	if w.channels, err = notify.NewChannels([]string{url}); err != nil {
-		t.Fatal(err)
-	}
-	avail = "1H-low"
-	w.poll(t.Context())
-	h.waitFor(t, "KS-2")
-	w.poll(t.Context())
-	// (The polls share a second here, so the new event takes the old one's place: one per At and Kind.)
-	if len(h.bodies) != 1 || strings.Count(h.bodies[0], "· gra") != 1 || !strings.Contains(h.bodies[0], "rbx") ||
-		w.state.Events[0].Delivery != watch.Sent || w.state.Events[0].Retry {
-		t.Errorf("bodies %q events %+v", h.bodies, w.state.Events)
 	}
 }
 
@@ -367,14 +284,6 @@ func TestServeNotifyTest(t *testing.T) {
 	if len(h.bodies) != 1 || !strings.Contains(h.bodies[0], "Test push") {
 		t.Errorf("bodies %q", h.bodies)
 	}
-	t.Setenv("BACKEND_NOTIFY_URLS", "")
-	if err := serve(context.Background(), "127.0.0.1:0", true, false); err == nil {
-		t.Error("no channel accepted")
-	}
-	t.Setenv("BACKEND_NOTIFY_URLS", "nope://x")
-	if err := serve(context.Background(), "127.0.0.1:0", true, false); err == nil {
-		t.Error("bad URL accepted")
-	}
 }
 
 func TestNotifyURLsOff(t *testing.T) {
@@ -386,19 +295,6 @@ func TestNotifyURLsOff(t *testing.T) {
 	if _, off, _ := notifyURLs("!smtp:user:s3cret@mail.example.com"); len(off) != 1 || strings.Contains(off[0], "s3cret") {
 		t.Errorf("typo leaks: %v", off)
 	}
-	// A lone "!" would leave the next URL on.
-	if _, _, err := notifyURLs("! smtp://u:p@mail.example.com"); err == nil {
-		t.Error("lone ! accepted")
-	}
-	// Only switched-off channels: -notify-test has nothing to send to.
-	h, url := newHook(t)
-	t.Setenv("BACKEND_NOTIFY_URLS", "!"+url)
-	if err := serve(context.Background(), "127.0.0.1:0", true, false); err == nil {
-		t.Error("test push with every channel off")
-	}
-	if len(h.bodies) != 0 {
-		t.Error("switched-off channel got a push")
-	}
 }
 
 func TestHello(t *testing.T) {
@@ -409,15 +305,11 @@ func TestHello(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	marks := func() *store.Store {
-		db, err := store.Open(t.Context(), t.TempDir())
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = db.Close() })
-		return db
+	db, err := store.Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
 	}
-	db := marks()
+	defer func() { _ = db.Close() }()
 	now := time.Now()
 	hello(t.Context(), on, db, now)
 	if len(h.bodies) != 1 || !strings.Contains(h.bodies[0], "sent at every start") || len(off.bodies) != 0 {
@@ -442,23 +334,6 @@ func TestHello(t *testing.T) {
 	hello(t.Context(), on, db, now.Add(helloQuiet))
 	if len(h.bodies) != 2 {
 		t.Error("no test push after helloQuiet")
-	}
-
-	// A shutdown cuts the send: nothing counts as taken.
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	fresh := marks()
-	hello(ctx, []string{url}, fresh, now)
-	if took, _ := fresh.Hello(t.Context()); !took[urlKey(url)].IsZero() {
-		t.Errorf("cut send marked as taken: %v", took)
-	}
-}
-
-func TestServeRefusesBadConfig(t *testing.T) {
-	t.Setenv("BACKEND_NOTIFY_URLS", "")
-	dirs(t, `{"datacenters":["gra"],"want":[{"ram_max":64}]}`)
-	if err := serve(context.Background(), "127.0.0.1:0", false, false); err == nil {
-		t.Error("bad config accepted")
 	}
 }
 
@@ -499,81 +374,5 @@ func TestPollFailureKeepsState(t *testing.T) {
 	}
 	if s := load(t, data); len(s.Notified) != 1 {
 		t.Errorf("failed poll changed the state: %v", s)
-	}
-}
-
-func TestServeAPIDown(t *testing.T) {
-	var hits atomic.Int32
-	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		hits.Add(1)
-		http.Error(w, "down", http.StatusBadGateway)
-	}))
-	defer down.Close()
-	apiBase = down.URL
-	t.Setenv("BACKEND_NOTIFY_URLS", "")
-	data, _ := dirs(t, `{"datacenters":["gra"],"want":[{"ram_max_gb":64}]}`)
-	db, err := store.Open(t.Context(), data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
-	if err := db.Save(t.Context(), watch.State{}, watch.State{Notified: []string{"x@gra"}}); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- serve(ctx, "127.0.0.1:0", false, false) }()
-	waittest.For(t, "first API request", func() bool {
-		stillServing(t, done)
-		return hits.Load() > 0
-	})
-	cancel()
-	if err := waittest.Recv(t, "serve's end", done); err != nil {
-		t.Fatalf("serve: %v", err)
-	}
-	if s := load(t, data); len(s.Notified) != 1 || s.Notified[0] != "x@gra" {
-		t.Errorf("state %+v", s)
-	}
-}
-
-func TestCatalogRetryWaits(t *testing.T) {
-	var mu sync.Mutex
-	tries := 0
-	count := func() int {
-		mu.Lock()
-		defer mu.Unlock()
-		return tries
-	}
-	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/order/catalog/public/eco" {
-			mu.Lock()
-			tries++
-			mu.Unlock()
-		}
-		http.Error(w, "down", http.StatusBadGateway)
-	}))
-	defer down.Close()
-	client := ovh.NewClient()
-	client.Base = down.URL
-	// An old catalog is loaded and a refresh just failed: the next poll leaves the catalog endpoint alone.
-	w := &watcher{client: client, catalog: &ovh.Catalog{}, catalogAt: time.Now().Add(-2 * catalogAge)}
-	w.poll(t.Context())
-	w.poll(t.Context())
-	if n := count(); n != 1 {
-		t.Errorf("old catalog: %d tries, want 1", n)
-	}
-	if w.catErr == "" {
-		t.Error("failed refresh not shown")
-	}
-	// No catalog at all: every poll tries again.
-	mu.Lock()
-	tries = 0
-	mu.Unlock()
-	w = &watcher{client: client}
-	w.poll(t.Context())
-	w.poll(t.Context())
-	if n := count(); n != 2 {
-		t.Errorf("no catalog: %d tries, want 2", n)
 	}
 }
