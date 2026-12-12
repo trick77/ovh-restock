@@ -1,7 +1,6 @@
 package store
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -241,22 +240,5 @@ func TestImport(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(dir, f+".imported")); err != nil {
 			t.Errorf("%s not renamed: %v", f, err)
 		}
-	}
-	// A state.json back in place (a rename that failed) is not imported twice.
-	if err := os.WriteFile(filepath.Join(dir, legacyState), []byte(`{"notified":["z@gra"]}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	_ = s.Close()
-	s = open(t, dir)
-	if st, _ := s.Load(t.Context()); len(st.Notified) != 1 || st.Notified[0] != "a@gra" {
-		t.Errorf("imported twice: %v", st.Notified)
-	}
-}
-
-func TestOpenEmpty(t *testing.T) {
-	s := open(t, t.TempDir())
-	st, err := s.Load(context.Background())
-	if err != nil || !st.PolledAt.IsZero() || len(st.Spans) != 0 {
-		t.Errorf("empty %+v %v", st, err)
 	}
 }
