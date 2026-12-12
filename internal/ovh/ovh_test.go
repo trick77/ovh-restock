@@ -103,6 +103,11 @@ func TestPrice(t *testing.T) {
 	if _, _, ok := cat.Price(Availability{PlanCode: "nope"}); ok {
 		t.Error("unknown plan priced")
 	}
+	unsold := find(t, av, "24sk202.ram-64g-ecc-2133.softraid-2x450nvme")
+	unsold.Storage = "softraid-9x9nvme"
+	if _, _, ok := cat.Price(unsold); ok {
+		t.Error("a storage the catalog doesn't sell priced")
+	}
 }
 
 func TestSameSize(t *testing.T) {

@@ -67,6 +67,7 @@ func TestMatches(t *testing.T) {
 		{"cpu", Want{CPU: "xeon"}, ks2, true},
 		{"price over", Want{PriceMax: 25}, ks2, false},
 		{"price unknown never matches", Want{PriceMax: 1000}, unpriced, false},
+		{"no price wish takes unpriced", Want{RAMMax: 64}, unpriced, true},
 		{"plan by code", Want{Plans: []string{"x", "24SK202"}}, ks2, true},
 	} {
 		if got := tc.w.Matches(tc.v); got != tc.want {
@@ -91,6 +92,7 @@ func TestNear(t *testing.T) {
 		{"ram one step under", Want{RAMMin: 128}, ks2, true, "64 GB, wants ≥ 128"},
 		{"disk 10 % short", Want{DiskMin: 0.95}, ks2, true, "disk 0.9 TB, wants ≥ 0.95"},
 		{"two misses", Want{PriceMax: 25, RAMMin: 128}, ks2, false, ""},
+		{"matches is not near", Want{PriceMax: 30}, ks2, false, ""},
 		{"too slow never near", Want{CPUMinPct: pct(-10)}, slow, false, ""},
 	} {
 		why, near := tc.w.Near(tc.v)
