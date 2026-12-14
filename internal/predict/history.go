@@ -41,6 +41,7 @@ type History struct {
 	Ins      []time.Time   // arrivals, oldest first
 	Observed time.Duration // polled time in the kept window
 	Polled   []watch.Span  // the stretches polls covered
+	From     time.Time     // start of the kept window: polls before it don't count
 	InShare  float64       // share of Observed it was in stock
 	LastGone time.Time     // the newest departure: a new one is what triggers a call
 }
@@ -51,6 +52,7 @@ type History struct {
 func Of(s watch.State, fqn string, now time.Time) History {
 	h := History{FQN: fqn, Polled: s.Polled}
 	from := watch.Later(now.Add(-watch.Keep), s.TrackedFrom(fqn))
+	h.From = from
 	for _, p := range s.Polled {
 		a, b := watch.Later(p.From, from), p.To
 		if b.After(a) {
