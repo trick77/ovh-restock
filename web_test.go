@@ -210,5 +210,8 @@ func TestPageTendency(t *testing.T) {
 	if body := rec.Body.String(); !strings.Contains(body, "tends to come 17:00–21:00") ||
 		!strings.Contains(body, "7 of 15 restocks") {
 		t.Error("/ lacks KS-4's evening tendency")
+	} else if n := strings.Count(body, `class="h-tod"`); n < 7 || n > 8 || strings.Contains(body, `class="nofc"`) {
+		// 30-day view: the bar runs 7.5 days past now, one evening window each.
+		t.Errorf("%d tendency windows on the bar, nofc %v", n, strings.Contains(body, `class="nofc"`))
 	}
 }

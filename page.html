@@ -133,6 +133,8 @@ table.v .setup .pd { margin-right: 4px; }
   background: repeating-linear-gradient(-45deg, #252523 0 1px, transparent 1px 7px); }
 .h-next { fill: rgba(144,133,233,.35); stroke: var(--s3); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .legend i.lp { background: rgba(144,133,233,.35); outline: 1px solid var(--s3); }
+.h-tod { fill: rgba(144,133,233,.26); }
+.legend i.lt { background: rgba(144,133,233,.26); }
 .tile.pred { background: linear-gradient(180deg, rgba(144,133,233,.12), transparent 75%); box-shadow: inset 0 2px 0 var(--s3); }
 .pat { display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: baseline; margin: 2px 0 8px; font-size: 13px; color: var(--ink-dim); }
 .pat .lbl { font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--s3); }
@@ -261,7 +263,7 @@ table.v .setup .pd { margin-right: 4px; }
 
 <div class="h2"><h2>History</h2><p>Last {{.Days}} days, wanted and just above. Patterns from 90 days.</p><span class="more seg">{{if eq .Days 30}}<b>30 days</b><a href="?days=7{{if .ShowAll}}&all=1{{end}}">7 days</a>{{else}}<a href="?days=30{{if .ShowAll}}&all=1{{end}}">30 days</a><b>7 days</b>{{end}}</span></div>
 <section class="panel hist">
-  <div class="legend"><span><i style="background:var(--online)"></i>Orderable 1H</span><span><i style="background:var(--ochre)"></i>Orderable 72H</span><span><i style="background:var(--bad-1)"></i>Sold out</span><span><i style="background:var(--cell-empty);outline:1px solid var(--border)"></i>No data</span><span><i class="lp"></i>Predicted window</span></div>
+  <div class="legend"><span><i style="background:var(--online)"></i>Orderable 1H</span><span><i style="background:var(--ochre)"></i>Orderable 72H</span><span><i style="background:var(--bad-1)"></i>Sold out</span><span><i style="background:var(--cell-empty);outline:1px solid var(--border)"></i>No data</span><span><i class="lp"></i>Predicted window</span><span><i class="lt"></i>Tendency</span></div>
 {{range $h := .History}}  <div class="hv"><h3>{{.Name}}{{if .Code}}<span class="code">{{.Code}}</span>{{end}}{{if .Near}}<span class="near">just above: {{.Near}}</span>{{end}}<span>{{.Desc}}</span>{{if .Was.Text}}<span class="was">{{.Was.Text}}</span>{{end}}</h3>
 {{if .Pattern.Text}}  <div class="pat{{if .Pattern.None}} none{{end}}{{if .Pattern.Tendency}} tod{{end}}" title="{{.Pattern.Title}}"><span class="lbl">{{if .Pattern.Tendency}}Tendency{{else}}Pattern{{end}}</span><span>{{.Pattern.Text}}</span>{{if .Pattern.Next}}<span class="next">{{.Pattern.Next}}</span>{{end}}{{if .Pattern.Hits}}<span class="hits">{{.Pattern.Hits}}</span>{{end}}</div>
 {{end}}{{range .Rows}}    <div class="hrow"><span class="dc">{{.DC}}</span><div class="bar"><svg viewBox="0 0 {{$.HistW}} 1" preserveAspectRatio="none" role="img" aria-label="{{.DC}} stock history"><rect x="{{$.HistNow}}" y="0" width="{{sub $.HistW $.HistNow}}" height="1" class="h-future"/>{{range .Rects}}<rect x="{{.X}}" y="0" width="{{.W}}" height="1" class="{{.Class}}">{{if .Title}}<title>{{.Title}}</title>{{end}}</rect>{{end}}</svg>{{if $h.NoForecast}}<i class="nofc"></i>{{end}}</div></div>
