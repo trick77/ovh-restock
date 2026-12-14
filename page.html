@@ -139,6 +139,7 @@ table.v .setup .pd { margin-right: 4px; }
 .pat .next { color: var(--s3); font-weight: 500; }
 .pat .hits { color: var(--muted); font-size: 12.5px; }
 .pat.none { color: var(--muted); } .pat.none .lbl { color: var(--faint); }
+.pat.tod .lbl { color: var(--muted); }
 .near { font-size: 11px; color: var(--ochre); border: 1px dashed rgba(214,161,90,.5); border-radius: 99px; padding: 0 7px; margin-left: 8px; font-weight: 400; white-space: nowrap; }
 .hv h3 span.near { color: var(--ochre); font-size: 11px; }
 .new { font-size: 11px; color: var(--s1); border: 1px solid rgba(57,135,229,.5); border-radius: 99px; padding: 0 7px; margin-left: 8px; }
@@ -262,7 +263,7 @@ table.v .setup .pd { margin-right: 4px; }
 <section class="panel hist">
   <div class="legend"><span><i style="background:var(--online)"></i>Orderable 1H</span><span><i style="background:var(--ochre)"></i>Orderable 72H</span><span><i style="background:var(--bad-1)"></i>Sold out</span><span><i style="background:var(--cell-empty);outline:1px solid var(--border)"></i>No data</span><span><i class="lp"></i>Predicted window</span></div>
 {{range $h := .History}}  <div class="hv"><h3>{{.Name}}{{if .Code}}<span class="code">{{.Code}}</span>{{end}}{{if .Near}}<span class="near">just above: {{.Near}}</span>{{end}}<span>{{.Desc}}</span>{{if .Was.Text}}<span class="was">{{.Was.Text}}</span>{{end}}</h3>
-{{if .Pattern.Text}}  <div class="pat{{if .Pattern.None}} none{{end}}" title="{{.Pattern.Title}}"><span class="lbl">Pattern</span><span>{{.Pattern.Text}}</span>{{if .Pattern.Next}}<span class="next">{{.Pattern.Next}}</span>{{end}}{{if .Pattern.Hits}}<span class="hits">{{.Pattern.Hits}}</span>{{end}}</div>
+{{if .Pattern.Text}}  <div class="pat{{if .Pattern.None}} none{{end}}{{if .Pattern.Tendency}} tod{{end}}" title="{{.Pattern.Title}}"><span class="lbl">{{if .Pattern.Tendency}}Tendency{{else}}Pattern{{end}}</span><span>{{.Pattern.Text}}</span>{{if .Pattern.Next}}<span class="next">{{.Pattern.Next}}</span>{{end}}{{if .Pattern.Hits}}<span class="hits">{{.Pattern.Hits}}</span>{{end}}</div>
 {{end}}{{range .Rows}}    <div class="hrow"><span class="dc">{{.DC}}</span><div class="bar"><svg viewBox="0 0 {{$.HistW}} 1" preserveAspectRatio="none" role="img" aria-label="{{.DC}} stock history"><rect x="{{$.HistNow}}" y="0" width="{{sub $.HistW $.HistNow}}" height="1" class="h-future"/>{{range .Rects}}<rect x="{{.X}}" y="0" width="{{.W}}" height="1" class="{{.Class}}">{{if .Title}}<title>{{.Title}}</title>{{end}}</rect>{{end}}</svg>{{if $h.NoForecast}}<i class="nofc"></i>{{end}}</div></div>
 {{end}}  </div>
 {{else}}  <div class="quiet">No wanted variant was in stock in the last {{.Days}} days{{if .Since}} (tracking since {{abs .Since}}){{end}}.</div>

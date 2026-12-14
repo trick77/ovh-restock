@@ -154,3 +154,61 @@ func TestCompact(t *testing.T) {
 		}
 	}
 }
+
+func TestPatternCellTendency(t *testing.T) {
+	now := time.Now()
+	td := predict.Tendency{From: 17 * 60, To: 21 * 60, Hits: 7, N: 15, Chance: 0.205}
+	got := patternCell(predict.Prediction{}, true, td, true, now)
+	if !got.Tendency || got.Text != "tends to come 17:00–21:00" || got.Hits != "7 of 15 restocks" ||
+		!strings.Contains(got.Title, "20 %") {
+		t.Fatalf("tendency instead of none: %+v", got)
+	}
+	if got := patternCell(predict.Prediction{}, false, td, true, now); !got.Tendency {
+		t.Fatalf("tendency below the LLM gate: %+v", got)
+	}
+	llm := predict.Prediction{Pattern: true, Kind: predict.Weekly, Summary: "back Tue around 06:00"}
+	if got := patternCell(llm, true, td, true, now); got.Tendency || got.Text != llm.Summary {
+		t.Fatalf("LLM pattern must win: %+v", got)
+	}
+	if got := patternCell(predict.Prediction{}, true, predict.Tendency{}, false, now); !got.None {
+		t.Fatalf("none: %+v", got)
+	}
+}
+
+// tendencyWatcher is KS-4 with 17 days of the evening-leaning arrivals the live page showed in 2026-12.
+func tendencyWatcher(now time.Time) *watcher {
+	ks4 := watch.Variant{FQN: "24sk40-v1.x", PlanCode: "24sk40-v1", Name: "KS-4", CPU: "Intel Xeon-E3 1230 v6", RAM: 16,
+		Disks: []ovh.Disk{{Count: 2, SizeGB: 450, Kind: "nvme"}}, Rent: 16.99, Priced: true}
+	day0 := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local).AddDate(0, 0, -18)
+	var ins []time.Time
+	for _, a := range [][3]int{{0, 21, 30}, {1, 3, 9}, {1, 4, 50}, {3, 14, 9}, {4, 17, 37}, {4, 20, 27}, {6, 18, 41},
+		{8, 14, 10}, {11, 19, 37}, {11, 20, 15}, {12, 17, 34}, {12, 18, 29}, {13, 10, 8}, {13, 15, 52}, {13, 20, 37},
+		{14, 17, 52}, {14, 22, 27}, {16, 3, 11}} {
+		ins = append(ins, time.Date(day0.Year(), day0.Month(), day0.Day()+a[0], a[1], a[2], 0, 0, time.Local))
+	}
+	var s watch.State
+	for t := day0.Add(-time.Hour); !t.After(now); t = t.Add(5 * time.Minute) {
+		v := ks4
+		v.Stock = map[string]string{"gra": "unavailable"}
+		for _, a := range ins {
+			if !t.Before(a) && t.Before(a.Add(15*time.Minute)) {
+				v.Stock = map[string]string{"gra": "1H-low"}
+			}
+		}
+		s = s.Observe([]watch.Variant{v}, t, 5*time.Minute)
+	}
+	ks4.Stock = map[string]string{"gra": "unavailable"}
+	cfg := watch.Config{Datacenters: []string{"gra"}, Interval: watch.Duration(5 * time.Minute),
+		Want: []watch.Want{{Name: "cheap", PriceMax: 30}}, ReferenceCPU: "Intel Xeon E3-1230 v6"}
+	return &watcher{cfg: cfg, variants: []watch.Variant{ks4}, polledAt: now, catalogAt: now, state: s}
+}
+
+func TestPageTendency(t *testing.T) {
+	w := tendencyWatcher(time.Now())
+	rec := httptest.NewRecorder()
+	w.routes().ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+	if body := rec.Body.String(); !strings.Contains(body, "tends to come 17:00–21:00") ||
+		!strings.Contains(body, "7 of 15 restocks") {
+		t.Error("/ lacks KS-4's evening tendency")
+	}
+}

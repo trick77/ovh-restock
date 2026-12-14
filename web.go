@@ -155,7 +155,7 @@ type histVariant struct {
 }
 
 type patternLine struct {
-	None                    bool
+	None, Tendency          bool
 	Text, Next, Hits, Title string
 }
 
@@ -462,7 +462,8 @@ func history(scope []watch.Variant, near map[string]string, preds map[string]pre
 	for _, v := range scope {
 		h := histVariant{Name: v.Label(), Code: code(v.Name, v.PlanCode), Desc: desc(v), Near: near[v.FQN]}
 		p, hasP := preds[v.FQN]
-		h.Pattern = patternCell(p, hasP, now)
+		td, hasT := predict.TimeOfDay(predict.Of(s, v.FQN, now), time.Local)
+		h.Pattern = patternCell(p, hasP, td, hasT, now)
 		var future []rect
 		if nw := p.Upcoming(now, time.Local); hasP && p.Pattern && !nw.From.IsZero() {
 			x0, x1 := max(mins(nw.From), past), min(mins(nw.To), total)
@@ -514,7 +515,7 @@ func history(scope []watch.Variant, near map[string]string, preds map[string]pre
 			hr.Rects = append(slices.Clip(hr.Rects), future...)
 			h.Rows = append(h.Rows, hr)
 		}
-		if stocked || (hasP && p.Pattern) {
+		if stocked || (hasP && p.Pattern) || hasT {
 			active = append(active, h)
 		} else if !slices.Contains(quiet, h.Name) {
 			quiet = append(quiet, h.Name)
@@ -527,10 +528,14 @@ func history(scope []watch.Variant, near map[string]string, preds map[string]pre
 	return active, quiet, axis, total
 }
 
-// patternCell is the line under a history block's name: the pattern, the next window and the hits so far; "none
-// found" after a call without one; nothing below the gate (no call was made).
-func patternCell(p predict.Prediction, ok bool, now time.Time) patternLine {
+// patternCell is the line under a history block's name: the pattern, the next window and the hits so far; else the
+// time of day restocks tend to come at; "none found" after a call without either; nothing below the gate.
+func patternCell(p predict.Prediction, ok bool, td predict.Tendency, tok bool, now time.Time) patternLine {
 	switch {
+	case (!ok || !p.Pattern) && tok:
+		return patternLine{Tendency: true, Text: "tends to come " + clockSpan(td.From, td.To),
+			Hits:  fmt.Sprintf("%d of %d restocks", td.Hits, td.N),
+			Title: fmt.Sprintf("random restock times would bunch this much %.0f %% of the time", td.Chance*100)}
 	case !ok:
 		return patternLine{}
 	case !p.Pattern:
@@ -545,6 +550,11 @@ func patternCell(p predict.Prediction, ok bool, now time.Time) patternLine {
 		l.Hits = fmt.Sprintf("%d of %d windows hit", p.Hits, p.Tries)
 	}
 	return l
+}
+
+// clockSpan is "17:00–21:00" from minutes after midnight.
+func clockSpan(from, to int) string {
+	return fmt.Sprintf("%02d:%02d–%02d:%02d", from/60, from%60, to/60, to%60)
 }
 
 // when is a window for people: "Thu 28.11. 05:30–07:00", "now until 07:00", or for a long one "Sat 30.11. – Mon 02.12.".

@@ -53,6 +53,9 @@ migrate). Page: `html/template` + one inline script, no framework: SSE live swap
 - Asked only on a change (user): a departure newer than the last call saw, ≤ 1 call/variant/6 h. Windows and hit
   rate rolled by code; an unwatched window counts neither way.
 - GLM 5.3 flash in prod (z.ai). Evals on MiMo flash only (user), never a paid run without the user's yes per run.
+- Time-of-day tendency (`tod.go`) is arithmetic, no LLM: all 24 calls said "none" (2026-12), user saw KS-4 evenings
+  (mostly, not daily: no prompt kind). Scan-corrected by Monte Carlo; bar ≤ 25 % chance is loose by user choice
+  (KS-4: 22 %). An LLM pattern wins over it.
 - "Almost" is arithmetic, no LLM. Digest figures checked against the data; one unknown number → plain list.
 
 ## Push logic (why)
