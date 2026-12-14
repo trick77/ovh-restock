@@ -472,8 +472,28 @@ func history(scope []watch.Variant, near map[string]string, preds map[string]pre
 					Title: "predicted " + abs(nw.From) + " – " + nw.To.Local().Format("15:04")})
 			}
 		}
+		// A tendency marks its time of day on every coming day, weaker than a predicted window: it names no date.
+		if hasT && (!hasP || !p.Pattern) {
+			title := "tends to come " + clockSpan(td.From, td.To)
+			lt := now.Local()
+			for d := -1; ; d++ {
+				// Wall-clock times: a DST day is 23 or 25 hours long.
+				from := time.Date(lt.Year(), lt.Month(), lt.Day()+d, td.From/60, td.From%60, 0, 0, time.Local)
+				if mins(from) >= total {
+					break
+				}
+				end := lt.Day() + d
+				if td.To < td.From {
+					end++
+				}
+				to := time.Date(lt.Year(), lt.Month(), end, td.To/60, td.To%60, 0, 0, time.Local)
+				if x0, x1 := max(mins(from), past), min(mins(to), total); x1 > x0 {
+					future = append(future, rect{X: x0, W: max(x1-x0, minW), Class: "h-tod", Title: title})
+				}
+			}
+		}
 		// From the prediction, not the drawn window: a next window past the bar's end (7-day view) is still one.
-		h.NoForecast = !hasP || !p.Pattern
+		h.NoForecast = (!hasP || !p.Pattern) && !hasT
 		if ps := s.Prices[v.FQN]; len(ps) >= 2 && watch.RentChanged(ps[len(ps)-1].Rent, ps[len(ps)-2].Rent) {
 			h.Was = cell{Text: "was " + money(ps[len(ps)-2].Rent) + " until " + ps[len(ps)-1].At.Local().Format("02.01."),
 				Class: "was"}
