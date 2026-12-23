@@ -1,7 +1,5 @@
 # OVH restock
 
-*Completely over-engineered, but cool: a push the minute your 15 € server is back.*
-
 Get a push the minute an OVHcloud dedicated server you want comes back into stock.
 
 Kimsufi, So you Start, Rise and the bare-metal ranges sell out fast and restock without notice. OVH restock polls
