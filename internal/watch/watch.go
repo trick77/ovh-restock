@@ -230,27 +230,12 @@ func (c Config) NearMiss(v Variant) (why string, ok bool) {
 	if c.Wanted(v) {
 		return "", false
 	}
-	return c.near(v)
-}
-
-// near is the first wish v is just above, wanted or not.
-func (c Config) near(v Variant) (why string, ok bool) {
 	for _, w := range c.Want {
 		if why, ok := w.Near(v); ok {
 			return why, true
 		}
 	}
 	return "", false
-}
-
-// InScope tells whether v is wanted or just above a wish: what the page's history, the log and the digest look
-// at. The state keeps every pair's history either way.
-func (c Config) InScope(v Variant) bool {
-	if c.Wanted(v) {
-		return true
-	}
-	_, near := c.near(v)
-	return near
 }
 
 // JustListed tells whether a variant with price points ps (oldest first) was first priced in the 7 days before now

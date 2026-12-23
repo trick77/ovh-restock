@@ -79,32 +79,26 @@ func BuildDigest(st watch.State, vs []watch.Variant, c watch.Config, now time.Ti
 		if isNear && watch.JustListed(ps, st.Since, now) {
 			d.New = append(d.New, fmt.Sprintf("%s %s %s (%s)", v.Label(), config(v), money(v.Rent), near))
 		}
-		// One restock in several DCs at once is one window.
-		ins, dcs, stays := 0, []string{}, []time.Duration{}
-		for _, e := range Of(st, v.FQN, now).Events {
-			if !e.In || e.At.Before(from) {
-				continue
-			}
-			ins++
-			for _, dc := range e.DCs {
-				if !slices.Contains(dcs, dc) {
-					dcs = append(dcs, dc)
-				}
-			}
-			if e.For > 0 {
-				stays = append(stays, e.For)
-			}
-		}
-		if ins == 0 {
-			continue
-		}
-		ds := DigestServer{Name: v.Label(), Config: config(v), Price: money(v.Rent),
-			Windows: ins, DCs: dcs}
+		ds := DigestServer{Name: v.Label(), Config: config(v), Price: money(v.Rent), Near: near}
 		if !v.Priced {
 			ds.Price = "unknown"
 		}
-		ds.Near = near
+		var stays []time.Duration
+		for _, w := range st.Windows(v.FQN) {
+			if !w.Touches(from, now) {
+				continue
+			}
+			ds.Windows++
+			ds.DCs = append(ds.DCs, w.DCs...)
+			if stay, ok := w.Stay(); ok {
+				stays = append(stays, stay)
+			}
+		}
+		if ds.Windows == 0 {
+			continue
+		}
 		slices.Sort(ds.DCs)
+		ds.DCs = slices.Compact(ds.DCs)
 		if len(stays) > 0 {
 			ds.Stays = dur(slices.Min(stays)) + "–" + dur(slices.Max(stays))
 		}
