@@ -13,10 +13,10 @@ import (
 	"github.com/trick77/ovh-restock/internal/watch"
 )
 
-// wantedSection is the page's "Wanted and in stock" table.
+// wantedSection is the page's table of what is in stock.
 func wantedSection(body string) string {
-	_, s, _ := strings.Cut(body, "<h2>Wanted and in stock</h2>")
-	s, _, _ = strings.Cut(s, "<h2>Wishes</h2>")
+	_, s, _ := strings.Cut(body, `id="stock"`)
+	s, _, _ = strings.Cut(s, "</section>")
 	return s
 }
 
@@ -178,16 +178,55 @@ func TestStockFacts(t *testing.T) {
 	}
 }
 
-func TestTiles_median(t *testing.T) {
-	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
-	var out []watch.Change
-	for i, d := range []time.Duration{40, 10, 20, 90} {
-		out = append(out, watch.Change{At: now.Add(-time.Duration(i) * time.Hour), For: d * time.Minute})
+func TestHeadline(t *testing.T) {
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.Local)
+	ago := func(m int) time.Time { return now.Add(-time.Duration(m) * time.Minute) }
+	v := func(name, avail string) watch.Variant {
+		return watch.Variant{FQN: name, Name: name, Rent: 28.99, Priced: true, Stock: map[string]string{"gra": avail}}
 	}
-	for n, want := range map[int]string{3: "in stock 20m (30 d median)", 4: "in stock 30m (30 d median)"} {
-		if got := tiles(pageData{}, nil, out[:n], watch.State{}, now)[3].Sub; got != want {
-			t.Errorf("%d stays: %q, want %q", n, got, want)
-		}
+	stay := func(from, to int) watch.Span { return watch.Span{From: ago(from), To: ago(to + 2), Gone: ago(to)} }
+	s := watch.State{Since: ago(100000), PolledAt: now,
+		Seen: map[string]watch.Seen{
+			"C": {Since: ago(507), Last: ago(487)}, "OLD": {Since: ago(170000), Last: ago(169000)}},
+		Spans: map[string]map[string][]watch.Span{
+			"A": {"gra": {stay(3000, 2980), {From: ago(9), To: now}}}, "B": {"gra": {{From: ago(2000), To: now}}},
+			"C": {"gra": {stay(60000, 50000), stay(600, 560), stay(507, 485)}},
+			"TWO": {"gra": {{From: ago(300), To: now}},
+				"sbg": {{From: ago(30), To: ago(10), Slow: true}, {From: ago(10), To: now}}},
+			"QUIET": {"gra": {stay(3000, 2980), {From: ago(4), To: now, Quiet: true}}}}}
+	in, out := "1H-low", "unavailable"
+	two := v("TWO", in)
+	two.Stock["sbg"] = in
+	for _, tc := range []struct {
+		name   string
+		wanted []watch.Variant
+		in     int
+		ready  bool
+		want   headline
+	}{
+		// C's first stay is over 30 days old: the median is of 20, 22 and 40 minutes.
+		{"newest and median", []watch.Variant{v("B", in), v("A", in), v("C", out)}, 2, true, headline{
+			Title: "2 wanted servers in stock", Lead: "Newest", At: ago(9), Rest: ", at 11:51.", Stay: "22m"}},
+		{"since another day", []watch.Variant{v("B", in)}, 1, true, headline{
+			Title: "1 wanted server in stock", Lead: "Newest", At: ago(2000), Rest: ", on 19.12. 02:40."}},
+		{"a second DC, 72H turned 1H", []watch.Variant{two}, 1, true, headline{
+			Title: "1 wanted server in stock", Lead: "Newest", At: ago(30), Rest: ", at 11:30."}},
+		{"nobody saw it come", []watch.Variant{v("QUIET", in)}, 1, true, headline{
+			Title: "1 wanted server in stock", Stay: "20m"}},
+		{"none", []watch.Variant{v("OLD", out), v("C", out)}, 0, true, headline{
+			Title: "Nothing wanted in stock", Lead: "Last seen", At: ago(485), Rest: ": C in gra, 28.99 €/mo, gone after 22m."}},
+		{"none, older than the windows", []watch.Variant{v("OLD", out)}, 0, true, headline{
+			Title: "Nothing wanted in stock", Lead: "Last seen", At: ago(169000), Rest: ": OLD."}},
+		{"never", []watch.Variant{v("NEW", out)}, 0, true, headline{
+			Title: "Nothing wanted in stock", Rest: "None seen since tracking began on " + ago(100000).Format("02.01.2006") + "."}},
+		{"no catalog yet", nil, 0, false, headline{
+			Title: "Waiting for OVH’s data", Rest: "Stock and prices show after the first poll and catalog."}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := newHeadline(tc.wanted, tc.in, tc.ready, s, now); got != tc.want {
+				t.Errorf("got  %+v\nwant %+v", got, tc.want)
+			}
+		})
 	}
 }
 
@@ -207,11 +246,13 @@ func TestHistory(t *testing.T) {
 	for _, tc := range []struct {
 		days          int
 		active, quiet []string
+		ticks         []string
 	}{
-		{30, []string{"KS-NOW", "KS-OLD"}, []string{"KS-NEVER"}},
-		{7, []string{"KS-NOW"}, []string{"KS-OLD", "KS-NEVER"}},
+		{30, []string{"KS-NOW", "KS-OLD"}, []string{"KS-NEVER"}, []string{"21.11.", "28.11.", "05.12.", "12.12.", "19.12."}},
+		{7, []string{"KS-NOW"}, []string{"KS-OLD", "KS-NEVER"},
+			[]string{"14.12.", "15.12.", "16.12.", "17.12.", "18.12.", "19.12.", "20.12."}},
 	} {
-		hv, quiet, axis, width := history(scope, nil, s, now, time.Duration(tc.days)*24*time.Hour)
+		hv, quiet, ticks, width := history(scope, nil, s, now, time.Duration(tc.days)*24*time.Hour)
 		var active []string
 		for _, h := range hv {
 			active = append(active, h.Name)
@@ -230,8 +271,17 @@ func TestHistory(t *testing.T) {
 		if width != tc.days*24*60 {
 			t.Errorf("%d days: width %d", tc.days, width)
 		}
-		if len(axis) != 5 || axis[0] != now.AddDate(0, 0, -tc.days).Local().Format("02.01.") || axis[4] != now.Local().Format("02.01.") {
-			t.Errorf("%d days: axis %v", tc.days, axis)
+		// Weekly in the 30 days, daily in the 7, from the first midnight on.
+		var labels []string
+		for _, k := range ticks {
+			labels = append(labels, k.Text)
+			at := now.AddDate(0, 0, -tc.days).Add(time.Duration(k.X) * time.Minute).Local()
+			if at.Hour() != 0 || at.Minute() != 0 || at.Format("02.01.") != k.Text {
+				t.Errorf("%d days: tick %+v is at %s", tc.days, k, at)
+			}
+		}
+		if !slices.Equal(labels, tc.ticks) {
+			t.Errorf("%d days: ticks %v", tc.days, labels)
 		}
 	}
 	for avail, want := range map[string]string{"1H-low": "in stock now", "unavailable": "last <1m ago"} {
@@ -284,15 +334,22 @@ func TestPageHistory(t *testing.T) {
 	_, hist, _ := strings.Cut(body, "<h2>History</h2>")
 	hist, _, _ = strings.Cut(hist, "</section>")
 	for _, want := range []string{"<span>18 restocks in 30 days</span>", `<span title="15m–15m">stays 15m (median)</span>`,
-		`viewBox="0 0 43200 1"`, "1 more servers without stock in 30 days: KS-NEVER"} {
+		`<i class="h-in" style="left:min(`, "1 more servers without stock in 30 days: KS-NEVER"} {
 		if !strings.Contains(hist, want) {
 			t.Errorf("history lacks %q", want)
 		}
 	}
+	// 18 stays are 36 entries: the newest open, the others folded.
+	open, older, _ := strings.Cut(body, "<details>")
+	if n, m := strings.Count(open, "<li data-key"), strings.Count(older, "<li data-key"); n != openActivity || n+m != 36 ||
+		!strings.Contains(older, "<summary>26 older</summary>") {
+		t.Errorf("activity: %d open, %d folded", n, m)
+	}
 	if n := strings.Count(hist, `class="hv"`); n != 1 {
 		t.Errorf("%d blocks, want KS-4's only", n)
 	}
-	for _, bad := range []string{"Pattern", "Tendency", "none found so far", "tends to come", "Next likely", "Predicted window",
+	// ZgotmplZ: html/template refused a value, here one in a style attribute.
+	for _, bad := range []string{"ZgotmplZ", "Pattern", "Tendency", "none found so far", "tends to come", "Next likely", "Predicted window",
 		"h-next", "h-tod", "nofc", "h-future"} {
 		if strings.Contains(body, bad) {
 			t.Errorf("/ has %q", bad)

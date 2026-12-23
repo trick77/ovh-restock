@@ -7,9 +7,9 @@ OVH's public stock API every minute or two, matches every server configuration a
 (memory, disk, CPU, speed, price) and pushes the ones that just became orderable, with the order link. A status page
 keeps the history: when each server was in stock and for how long, and what its price did.
 
-![The status page: wanted servers in stock with CPU speed against a reference, wishes, new servers just above a wish, and 30 days of stock history](docs/img/overview.png)
+![The status page: wanted servers in stock with CPU speed against a reference, recent activity, 30 days of stock history, new servers just above a wish, and the wishes](docs/img/overview.png)
 
-The screenshot shows live stock with a sample history.
+The screenshot shows sample data.
 
 - **Wishes, not only product codes.** `"disk": "nvme", "price_max_eur": 30, "ram_min_gb": 64`: every variant OVH
   sells in your datacenters is checked, prices include the RAM and disk options and the mandatory add-ons. `plans`
