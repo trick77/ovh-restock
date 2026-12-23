@@ -372,13 +372,6 @@ func (s State) Changes(keep func(fqn string) bool) []Change {
 	return out
 }
 
-// ChangesOf is Changes for one variant.
-func (s State) ChangesOf(fqn string) []Change {
-	out := appendChanges(nil, fqn, s.Spans[fqn])
-	sortChanges(out)
-	return out
-}
-
 func appendChanges(out []Change, fqn string, m map[string][]Span) []Change {
 	for dc, sp := range m {
 		for i, x := range sp {

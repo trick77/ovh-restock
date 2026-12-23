@@ -85,11 +85,10 @@ func BuildDigest(st watch.State, vs []watch.Variant, c watch.Config, now time.Ti
 		}
 		var stays []time.Duration
 		for _, w := range st.Windows(v.FQN) {
-			if !w.Touches(from, now) {
-				continue
+			if !w.Touches(from, now) || w.Open && w.From.Before(from) && !changed(st, v.FQN, from) {
+				continue // the second: it just stayed in stock, no news
 			}
 			ds.Windows++
-			ds.DCs = append(ds.DCs, w.DCs...)
 			if stay, ok := w.Stay(); ok {
 				stays = append(stays, stay)
 			}
@@ -97,14 +96,32 @@ func BuildDigest(st watch.State, vs []watch.Variant, c watch.Config, now time.Ti
 		if ds.Windows == 0 {
 			continue
 		}
-		slices.Sort(ds.DCs)
-		ds.DCs = slices.Compact(ds.DCs)
+		ds.DCs = stockedDCs(st.Spans[v.FQN], from, now)
 		if len(stays) > 0 {
 			ds.Stays = dur(slices.Min(stays)) + "–" + dur(slices.Max(stays))
 		}
 		d.Servers = append(d.Servers, ds)
 	}
 	return d
+}
+
+// changed tells whether fqn was seen to come in or go out in any DC since from.
+func changed(st watch.State, fqn string, from time.Time) bool {
+	cs := st.Changes(func(f string) bool { return f == fqn })
+	return len(cs) > 0 && !cs[0].At.Before(from) // newest first
+}
+
+// stockedDCs are the DCs with stock in [from, to], sorted. Not a window's DCs: a long one also lists those that sold
+// out before from.
+func stockedDCs(spans map[string][]watch.Span, from, to time.Time) []string {
+	var dcs []string
+	for dc, sp := range spans {
+		if slices.ContainsFunc(sp, func(x watch.Span) bool { return !x.To.Before(from) && !x.From.After(to) }) {
+			dcs = append(dcs, dc)
+		}
+	}
+	slices.Sort(dcs)
+	return dcs
 }
 
 var digestSchema = map[string]any{

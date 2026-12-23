@@ -69,8 +69,14 @@ func TestDigestWindows(t *testing.T) {
 		{"across a polling pause", []watch.Span{{From: ago(90 * h), To: ago(40 * h)}, {From: ago(30 * h), To: nowT}},
 			map[string][]watch.Span{"gra": {{From: ago(50 * h), To: ago(40 * h)},
 				{From: ago(30 * h), To: ago(21 * h), Gone: ago(20 * h), Quiet: true}}}, "30h–30h", []string{"gra"}},
-		{"in stock since before the week", []watch.Span{{From: ago(400 * h), To: nowT}},
-			map[string][]watch.Span{"gra": {{From: ago(300 * h), To: nowT}}}, "", []string{"gra"}},
+		{"began before the week, ended in it", []watch.Span{{From: ago(600 * h), To: nowT}},
+			map[string][]watch.Span{"gra": {{From: ago(200 * h), To: ago(101 * h), Gone: ago(100 * h)}}}, "4d–4d", []string{"gra"}},
+		{"a DC gone before the week", []watch.Span{{From: ago(600 * h), To: nowT}}, map[string][]watch.Span{
+			"rbx": {{From: ago(480 * h), To: ago(433 * h), Gone: ago(432 * h)}},
+			"gra": {{From: ago(480 * h), To: ago(h), Gone: nowT}}}, "20d–20d", []string{"gra"}},
+		{"open since before the week, another DC came in it", []watch.Span{{From: ago(600 * h), To: nowT}},
+			map[string][]watch.Span{"gra": {{From: ago(300 * h), To: nowT}}, "rbx": {{From: ago(50 * h), To: nowT}}},
+			"", []string{"gra", "rbx"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			st := watch.State{PolledAt: nowT, Polled: tc.polled, Spans: map[string]map[string][]watch.Span{fqn: tc.spans}}
@@ -80,6 +86,32 @@ func TestDigestWindows(t *testing.T) {
 			}
 			if s := d.Servers[0]; s.Windows != 1 || s.Stays != tc.stays || !slices.Equal(s.DCs, tc.dcs) {
 				t.Errorf("got %+v, want 1 window, %q in %v", s, tc.stays, tc.dcs)
+			}
+		})
+	}
+}
+
+// A server that stayed in stock all week is no news: neither a switch between 1H and 72H nor a polling pause is.
+func TestDigestStayedInStock(t *testing.T) {
+	ago := func(d time.Duration) time.Time { return nowT.Add(-d).UTC() }
+	const h = time.Hour
+	_, vs, c := digestFixture()
+	all := []watch.Span{{From: ago(400 * h), To: nowT}}
+	for _, tc := range []struct {
+		name   string
+		polled []watch.Span
+		spans  []watch.Span
+	}{
+		{"one span", all, []watch.Span{{From: ago(300 * h), To: nowT}}},
+		{"1H to 72H", all, []watch.Span{{From: ago(300 * h), To: ago(50 * h)}, {From: ago(50 * h), To: nowT, Slow: true}}},
+		{"polling pause", []watch.Span{{From: ago(400 * h), To: ago(40 * h)}, {From: ago(30 * h), To: nowT}},
+			[]watch.Span{{From: ago(300 * h), To: ago(40 * h)}, {From: ago(30 * h), To: nowT, Quiet: true}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := watch.State{PolledAt: nowT, Polled: tc.polled,
+				Spans: map[string]map[string][]watch.Span{fqn: {"gra": tc.spans}}}
+			if d := BuildDigest(st, vs, c, nowT, zurich); !d.Empty() {
+				t.Errorf("digest %+v, want empty", d)
 			}
 		})
 	}
