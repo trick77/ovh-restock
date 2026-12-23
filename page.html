@@ -16,7 +16,7 @@
   --bg: #1f1f1e; --panel: #1b1b1a; --border: #323230; --border-soft: #2a2a28;
   --ink: #faf9f5; --ink-dim: #e4e1d8; --wordmark: #f4f0e8; --muted: #9c9a92; --faint: #6f6d66;
   --online: #5aa06a; --danger: #c14638; --danger-ink: #ec7e7e; --ochre: #d6a15a; --bad-1: #773b31;
-  --cell-empty: #262624; --axis: #6a685f; --s1: #3987e5; --s3: #9085e9;
+  --cell-empty: #262624; --axis: #6a685f; --s1: #3987e5;
   --sans: "Anthropic Sans", system-ui, "Segoe UI", sans-serif;
   --serif: "Anthropic Serif", Georgia, serif;
   --mono: "Anthropic Mono", ui-monospace, Menlo, monospace;
@@ -125,23 +125,10 @@ table.v .setup .pd { margin-right: 4px; }
 .hrow .dc { font-family: var(--mono); font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hrow svg { width: 100%; height: 14px; display: block; border-radius: 3px; background: var(--cell-empty); }
 .h-out { fill: var(--bad-1); } .h-in { fill: var(--online); } .h-slow { fill: var(--ochre); }
-.h-future { fill: #1b1b1a; }
-.hrow .bar { position: relative; }
-/* No predicted window: a faint hatch over the future, no text (user: must stay inconspicuous). Now sits at 80 %:
-   the bar runs a quarter of the window past it. */
-.hrow .nofc { position: absolute; top: 0; right: 0; left: 80%; bottom: 0; border-radius: 0 3px 3px 0; pointer-events: none;
-  background: repeating-linear-gradient(-45deg, #252523 0 1px, transparent 1px 7px); }
-.h-next { fill: rgba(144,133,233,.35); stroke: var(--s3); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-.legend i.lp { background: rgba(144,133,233,.35); outline: 1px solid var(--s3); }
-.h-tod { fill: rgba(144,133,233,.26); }
-.legend i.lt { background: rgba(144,133,233,.26); }
-.tile.pred { background: linear-gradient(180deg, rgba(144,133,233,.12), transparent 75%); box-shadow: inset 0 2px 0 var(--s3); }
-.pat { display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: baseline; margin: 2px 0 8px; font-size: 13px; color: var(--ink-dim); }
-.pat .lbl { font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--s3); }
-.pat .next { color: var(--s3); font-weight: 500; }
-.pat .hits { color: var(--muted); font-size: 12.5px; }
-.pat.none { color: var(--muted); } .pat.none .lbl { color: var(--faint); }
-.pat.tod .lbl { color: var(--muted); }
+.facts { display: flex; flex-wrap: wrap; gap: 2px .4em; align-items: baseline; margin: 2px 0 8px; font-size: 13px; color: var(--ink-dim); }
+.facts .lbl { font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-right: 9px; }
+/* After a part, not between two: a wrapped line must not start with it. */
+.facts span:not(.lbl, :last-child)::after { content: "·"; margin-left: .4em; color: var(--muted); }
 .near { font-size: 11px; color: var(--ochre); border: 1px dashed rgba(214,161,90,.5); border-radius: 99px; padding: 0 7px; margin-left: 8px; font-weight: 400; white-space: nowrap; }
 .hv h3 span.near { color: var(--ochre); font-size: 11px; }
 .new { font-size: 11px; color: var(--s1); border: 1px solid rgba(57,135,229,.5); border-radius: 99px; padding: 0 7px; margin-left: 8px; }
@@ -221,7 +208,7 @@ table.v .setup .pd { margin-right: 4px; }
 
 <div class="h2"><h2>Now</h2><p>{{range $i, $d := .Datacenters}}{{if $i}} · {{end}}{{$d}}{{end}}</p></div>
 <section class="panel tiles">
-{{range .Tiles}}  <div class="tile{{if .Highlight}} hl{{end}}{{if .Predicted}} pred{{end}}"><div class="k">{{.Label}}</div><div class="v"{{if .Title}} title="{{.Title}}"{{end}}>{{.Value}}{{if .Unit}}<small>{{.Unit}}</small>{{end}}</div><div class="s{{if .SubClass}} {{.SubClass}}{{end}}">{{.Sub}}{{range .Parts}}<span{{if .Class}} class="{{.Class}}"{{end}}{{if .Title}} title="{{.Title}}"{{end}}>{{.Text}}</span>{{end}}</div></div>
+{{range .Tiles}}  <div class="tile{{if .Highlight}} hl{{end}}"><div class="k">{{.Label}}</div><div class="v"{{if .Title}} title="{{.Title}}"{{end}}>{{.Value}}{{if .Unit}}<small>{{.Unit}}</small>{{end}}</div><div class="s{{if .SubClass}} {{.SubClass}}{{end}}">{{.Sub}}{{range .Parts}}<span{{if .Class}} class="{{.Class}}"{{end}}{{if .Title}} title="{{.Title}}"{{end}}>{{.Text}}</span>{{end}}</div></div>
 {{end}}</section>
 
 <div class="h2"><h2>Wanted and in stock</h2><p>Ordered by price, just above muted.{{if .Ref}} CPU speed against the reference CPU {{.RefCPU}} ({{.Ref.Cores}}C/{{.Ref.Threads}}T).{{end}}</p></div>
@@ -261,12 +248,12 @@ table.v .setup .pd { margin-right: 4px; }
 </section>
 {{end}}
 
-<div class="h2"><h2>History</h2><p>Last {{.Days}} days, wanted and just above. Patterns from 90 days.</p><span class="more seg">{{if eq .Days 30}}<b>30 days</b><a href="?days=7{{if .ShowAll}}&all=1{{end}}">7 days</a>{{else}}<a href="?days=30{{if .ShowAll}}&all=1{{end}}">30 days</a><b>7 days</b>{{end}}</span></div>
+<div class="h2"><h2>History</h2><p>Last {{.Days}} days, wanted and just above.</p><span class="more seg">{{if eq .Days 30}}<b>30 days</b><a href="?days=7{{if .ShowAll}}&all=1{{end}}">7 days</a>{{else}}<a href="?days=30{{if .ShowAll}}&all=1{{end}}">30 days</a><b>7 days</b>{{end}}</span></div>
 <section class="panel hist">
-  <div class="legend"><span><i style="background:var(--online)"></i>Orderable 1H</span><span><i style="background:var(--ochre)"></i>Orderable 72H</span><span><i style="background:var(--bad-1)"></i>Sold out</span><span><i style="background:var(--cell-empty);outline:1px solid var(--border)"></i>No data</span><span><i class="lp"></i>Predicted window</span><span><i class="lt"></i>Tendency</span></div>
-{{range $h := .History}}  <div class="hv"><h3>{{.Name}}{{if .Code}}<span class="code">{{.Code}}</span>{{end}}{{if .Near}}<span class="near">just above: {{.Near}}</span>{{end}}<span>{{.Desc}}</span>{{if .Was.Text}}<span class="was">{{.Was.Text}}</span>{{end}}</h3>
-{{if .Pattern.Text}}  <div class="pat{{if .Pattern.None}} none{{end}}{{if .Pattern.Tendency}} tod{{end}}" title="{{.Pattern.Title}}"><span class="lbl">{{if .Pattern.Tendency}}Tendency{{else}}Pattern{{end}}</span><span>{{.Pattern.Text}}</span>{{if .Pattern.Next}}<span class="next">{{.Pattern.Next}}</span>{{end}}{{if .Pattern.Hits}}<span class="hits">{{.Pattern.Hits}}</span>{{end}}</div>
-{{end}}{{range .Rows}}    <div class="hrow"><span class="dc">{{.DC}}</span><div class="bar"><svg viewBox="0 0 {{$.HistW}} 1" preserveAspectRatio="none" role="img" aria-label="{{.DC}} stock history"><rect x="{{$.HistNow}}" y="0" width="{{sub $.HistW $.HistNow}}" height="1" class="h-future"/>{{range .Rects}}<rect x="{{.X}}" y="0" width="{{.W}}" height="1" class="{{.Class}}">{{if .Title}}<title>{{.Title}}</title>{{end}}</rect>{{end}}</svg>{{if $h.NoForecast}}<i class="nofc"></i>{{end}}</div></div>
+  <div class="legend"><span><i style="background:var(--online)"></i>Orderable 1H</span><span><i style="background:var(--ochre)"></i>Orderable 72H</span><span><i style="background:var(--bad-1)"></i>Sold out</span><span><i style="background:var(--cell-empty);outline:1px solid var(--border)"></i>No data</span></div>
+{{range .History}}  <div class="hv"><h3>{{.Name}}{{if .Code}}<span class="code">{{.Code}}</span>{{end}}{{if .Near}}<span class="near">just above: {{.Near}}</span>{{end}}<span>{{.Desc}}</span>{{if .Was.Text}}<span class="was">{{.Was.Text}}</span>{{end}}</h3>
+  <div class="facts"><span class="lbl">Stock</span>{{range .Facts}}<span{{if .Title}} title="{{.Title}}"{{end}}>{{.Text}}</span>{{end}}</div>
+{{range .Rows}}    <div class="hrow"><span class="dc">{{.DC}}</span><svg viewBox="0 0 {{$.HistW}} 1" preserveAspectRatio="none" role="img" aria-label="{{.DC}} stock history">{{range .Rects}}<rect x="{{.X}}" y="0" width="{{.W}}" height="1" class="{{.Class}}">{{if .Title}}<title>{{.Title}}</title>{{end}}</rect>{{end}}</svg></div>
 {{end}}  </div>
 {{else}}  <div class="quiet">No wanted variant was in stock in the last {{.Days}} days{{if .Since}} (tracking since {{abs .Since}}){{end}}.</div>
 {{end}}{{if .History}}  <div class="axis"><div></div><div>{{range .Axis}}<span>{{.}}</span>{{end}}</div></div>{{end}}
