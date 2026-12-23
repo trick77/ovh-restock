@@ -34,8 +34,10 @@ migrate). Page: `html/template` + one inline script, no framework: SSE live swap
   in-scope: wanted or *just above* (one rule missed narrowly: price ≤ +10 %, RAM one step, disk ≤ 10 %). Before
   `AllSince`: no data. Kept 90 d (shortening deletes history for good). Price chart rejected (user).
 - Style: ../trakk's Warm Editorial dark (user). Pills = states/DCs; product code muted mono, no pill; code + cores on
-  a cell's 2nd line; cart after the name, only when orderable, none in Activity; app icon on trakk's chip.
-  Activity = stock log + pushes + digests, one line each (all user).
+  a cell's 2nd line; cart after the name (phone: right edge), only when orderable, none in Activity; app icon on
+  trakk's chip. Activity = stock log + pushes + digests, one line each (all user).
+- Page order = urgency: in stock, activity, history, wishes. Sold out is grey, not red: normal state, red hid the
+  restocks. No stat tiles: they repeated the table (mock approved by user, 2026-12).
 
 ## Storage (why)
 
@@ -69,7 +71,7 @@ migrate). Page: `html/template` + one inline script, no framework: SSE live swap
 - Commit subjects + PR titles: Go style `area: what` (e.g. `watch: drop sold-out pairs`), gated by ship; release
   notes group by area.
 - Fresh clone: `make hooks` before the first push (no Makefile: `go run github.com/trick77/ship@master hooks`; check, conform and init install it too); without the pre-push hook a push skips the gate.
-- Name OVH restock (ovh-availability-check until 0.2.1). README screenshot: live stock + seeded sample history.
+- Name OVH restock (ovh-availability-check until 0.2.1). README screenshot: seeded sample data.
 
 ## User choices
 

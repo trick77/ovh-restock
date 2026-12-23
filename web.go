@@ -59,7 +59,13 @@ var page = template.Must(template.New("page").Funcs(template.FuncMap{
 	"abs":    abs,
 	"code":   code,
 	"rowsOf": func(rs []row, p *pageData) rowsArg { return rowsArg{Rows: rs, Page: p} },
+	"pos":    pos,
 }).Parse(pageHTML))
+
+// pos is x of width in percent, never in exponent form.
+func pos(x, width int) string {
+	return strconv.FormatFloat(float64(x)/float64(width)*100, 'f', 3, 64)
+}
 
 // rowsArg is what the "rows" template takes.
 type rowsArg struct {
@@ -88,7 +94,7 @@ type pageData struct {
 	Since       time.Time
 	RefCPU      string
 	Ref         *ovh.CPUInfo
-	Tiles       []tile
+	Headline    headline
 	Wants       []wantRow
 	Wanted      []row
 	InStock     []row // Wanted, then the just-above ones in stock: muted, never counted (never pushed either)
@@ -99,8 +105,9 @@ type pageData struct {
 	Days        int // 30 or 7 (?days=, remembered in a cookie)
 	Quiet       []string
 	Almost      []almostRow
-	Axis        []string
+	Ticks       []axisTick
 	Activity    []activityRow
+	Older       []activityRow // the rest of the log, folded: the history below must stay in reach
 	Prices      []priceRow
 	MorePrices  bool
 }
@@ -108,12 +115,6 @@ type pageData struct {
 // cell is a table cell worked out in Go, so the template only prints: text, a CSS class, a tooltip.
 type cell struct {
 	Text, Class, Title string
-}
-
-type tile struct {
-	Label, Value, Unit, Sub, SubClass, Title string
-	Parts                                    []cell // after Sub, each in its own colour
-	Highlight                                bool
 }
 
 // wantRow is one wish: how many watched variants it takes at all, and how many are in stock. Zero at all is the
@@ -138,6 +139,8 @@ type row struct {
 	Setup   cell
 	Last    cell
 	DCs     []cell
+	Offers  []cell // the DCs again by name, for a phone: the ones it is not sold out in
+	SoldOut string // and the others: "rbx, gra"
 	Out     bool
 	Near    string // the rule it misses, when just above a wish
 }
@@ -162,11 +165,18 @@ type histRow struct {
 	Rects []rect
 }
 
-// rect is a segment of a history bar, in minutes on a 30-day axis.
+// rect is a segment of a history bar, in minutes from the window's start.
 type rect struct {
 	X, W  int
 	Class string
 	Title string
+}
+
+// axisTick is a midnight on the history's axis.
+type axisTick struct {
+	X    int
+	Text string
+	End  bool // too close to the right edge for a label after it
 }
 
 type priceRow struct {
@@ -276,12 +286,14 @@ func (w *watcher) page(rw http.ResponseWriter, r *http.Request) {
 		d.Wants = append(d.Wants, wr)
 	}
 	window := time.Duration(d.Days) * 24 * time.Hour
-	d.History, d.Quiet, d.Axis, d.HistW = history(scope, near, state, now, window)
+	d.History, d.Quiet, d.Ticks, d.HistW = history(scope, near, state, now, window)
 	d.Almost = d.almost(scope, near, state, now)
-	changes := state.Changes(inScope(scope))
-	d.Activity = activity(scope, changes, w.cfg, state, now)
+	d.Activity = activity(scope, state.Changes(inScope(scope)), w.cfg, state, now)
+	if len(d.Activity) > openActivity {
+		d.Activity, d.Older = d.Activity[:openActivity], d.Activity[openActivity:]
+	}
 	d.Prices, d.MorePrices = priceChanges(vs, w.cfg, state, d.ShowAll)
-	d.Tiles = tiles(d, wanted, changes, state, now)
+	d.Headline = newHeadline(wanted, len(d.Wanted), !d.PolledAt.IsZero() && !d.CatalogAt.IsZero(), state, now)
 
 	d.Title = "OVH restock"
 	if n := len(d.Wanted); n > 0 {
@@ -331,9 +343,19 @@ func (d *pageData) row(v watch.Variant, s watch.State, now time.Time) row {
 	}
 	r.Price, r.Setup = priceCells(s.Prices[v.FQN])
 	r.Last = lastCell([]watch.Variant{v}, s, now)
+	var soldOut []string
 	for _, dc := range d.Datacenters {
-		r.DCs = append(r.DCs, dcCell(v.Stock[dc]))
+		c := dcCell(v.Stock[dc])
+		r.DCs = append(r.DCs, c)
+		switch {
+		case v.Stock[dc] == "unavailable":
+			soldOut = append(soldOut, dc)
+		case c.Text != "":
+			c.Text = shortDC(dc) + " " + c.Text
+			r.Offers = append(r.Offers, c)
+		}
 	}
+	r.SoldOut = shortDCs(soldOut)
 	return r
 }
 
@@ -379,7 +401,7 @@ func priceCells(ps []watch.Price) (rent, setup cell) {
 	return rent, setup
 }
 
-// lastCell is when any DC of vs was last in stock: "now · 2h" for the current streak, "3d" ago, or "–".
+// lastCell is when any DC of vs was last in stock: "now, 2h" for the current streak, "3d" ago, or "–".
 func lastCell(vs []watch.Variant, s watch.State, now time.Time) cell {
 	var last, since time.Time
 	in := false
@@ -400,7 +422,7 @@ func lastCell(vs []watch.Variant, s watch.State, now time.Time) cell {
 	}
 	switch {
 	case in:
-		return cell{Text: "now · " + compact(now.Sub(since)), Class: "last now", Title: "since " + abs(since)}
+		return cell{Text: "now, " + compact(now.Sub(since)), Class: "last now", Title: "since " + abs(since)}
 	case !last.IsZero():
 		return cell{Text: ago(last), Title: abs(last)}
 	case !s.Since.IsZero():
@@ -433,18 +455,17 @@ func dcCell(a string) cell {
 // history is a block per in-scope variant (wanted or just above a wish) with stock in the window, a bar per DC it is
 // listed in; the servers without go to quiet. near is the rule each just-above variant misses, by FQN.
 func history(scope []watch.Variant, near map[string]string, s watch.State,
-	now time.Time, window time.Duration) (hv []histVariant, quiet, axis []string, width int) {
+	now time.Time, window time.Duration) (hv []histVariant, quiet []string, ticks []axisTick, width int) {
 	start := now.Add(-window)
 	mins := func(t time.Time) int { return int(t.Sub(start) / time.Minute) }
 	total := mins(now)
-	minW := total / 1200 // about a pixel on a wide screen: a single poll must show
 	clip := func(from, to time.Time, class, title string) (rect, bool) {
 		if to.Before(start) || from.After(now) {
 			return rect{}, false
 		}
-		// Room for minW at the right edge: stock that came in at the last poll would lie outside the bar.
-		x0 := min(max(mins(from), 0), total-minW)
-		return rect{X: x0, W: max(min(mins(to), total)-x0, minW), Class: class, Title: title}, true
+		// A minute at least, a single poll must show: the CSS draws stock no narrower than 3 px.
+		x0 := min(max(mins(from), 0), total-1)
+		return rect{X: x0, W: max(min(mins(to), total)-x0, 1), Class: class, Title: title}, true
 	}
 	var active []histVariant
 	for _, v := range scope {
@@ -496,10 +517,21 @@ func history(scope []watch.Variant, near map[string]string, s watch.State,
 			quiet = append(quiet, h.Name)
 		}
 	}
-	for i := range 5 { // the window in quarters
-		axis = append(axis, start.Add(window*time.Duration(i)/4).Local().Format("02.01."))
+	// A line per week in the 30 days, per day in the 7. Dates, not steps of 24 h: a day may have 23.
+	step := 1
+	if window > 7*24*time.Hour {
+		step = 7
 	}
-	return active, quiet, axis, total
+	y, m, day := start.Local().Date()
+	for i := 1; ; i += step {
+		t := time.Date(y, m, day+i, 0, 0, 0, 0, time.Local)
+		if !t.Before(now) {
+			break
+		}
+		x := mins(t)
+		ticks = append(ticks, axisTick{X: x, Text: t.Format("02.01."), End: x > total*9/10})
+	}
+	return active, quiet, ticks, total
 }
 
 // stockFacts is the line under a history block's name: how often it was in stock in the window, for how long, and
@@ -555,19 +587,19 @@ func desc(v watch.Variant) string {
 	if v.Priced {
 		parts = append(parts, money(v.Rent)+" €")
 	}
-	return strings.Join(parts, sep)
+	return strings.Join(parts, ", ")
 }
 
-// sep is the middot in titles and headings, with an en space (U+2002) each side: plain spaces read cramped there.
+// sep is the middot in the page title, with an en space (U+2002) each side: plain spaces read cramped there.
 const sep = " · "
 
-// config is the short config line of the price table: "32 GB · 2×450GB NVME".
+// config is the short config line of the price table: "32 GB, 2×450GB NVME".
 func config(v watch.Variant) string {
 	parts := []string{fmt.Sprintf("%d GB", v.RAM)}
 	for _, d := range v.Disks {
 		parts = append(parts, d.String())
 	}
-	return strings.Join(parts, " · ")
+	return strings.Join(parts, ", ")
 }
 
 // inScope is scope as a filter for watch.State.Changes: the state keeps every pair, the page shows these.
@@ -626,89 +658,6 @@ func moved(cur, prev float64) cell {
 		return cell{Text: money(cur), Class: "x up"}
 	}
 	return cell{Text: money(cur), Class: "x down"}
-}
-
-// changes is scope's whole stock log: the page's Activity is cut, the median needs all of it.
-func tiles(d pageData, wanted []watch.Variant, changes []watch.Change, s watch.State, now time.Time) []tile {
-	inStock := tile{Label: "Wanted in stock", Value: strconv.Itoa(len(d.Wanted)), Highlight: len(d.Wanted) > 0}
-	var where []string
-	for _, r := range d.Wanted {
-		where = append(where, r.Label()+" in "+shortDCs(r.InStock()))
-	}
-	if len(where) > 3 {
-		where = append(where[:3], fmt.Sprintf("%d more", len(where)-3))
-	}
-	inStock.Sub = strings.Join(where, " · ")
-	if len(where) == 0 {
-		inStock.Sub = "nothing right now"
-	} else {
-		inStock.SubClass = "ok"
-	}
-
-	cheap := tile{Label: "Cheapest wanted", Value: "–", Sub: "nothing priced in stock"}
-	for _, r := range d.Wanted {
-		if r.Priced {
-			cheap.Value, cheap.Unit = money(r.Rent), "€/mo"
-			cheap.Sub = r.Label()
-			// Coloured like the table's columns: the figures as cells, not folded into the grey text.
-			if r.Multi.Text != "" && r.Single.Text != "" {
-				cheap.Parts = []cell{{Text: " · multi "}, r.Multi, {Text: " · single "}, r.Single}
-			}
-			break
-		}
-	}
-
-	// The newest streak among wanted pairs in stock, or the last time any was.
-	streak := tile{Label: "Last wanted stock", Value: "never"}
-	var since, last time.Time
-	var sinceKey string
-	for _, v := range wanted {
-		e, ok := s.Seen[v.FQN]
-		if !ok {
-			continue
-		}
-		if dcs := v.InStock(); e.In && len(dcs) > 0 && e.Since.After(since) {
-			since, sinceKey = e.Since, v.Label()+" in "+shortDCs(dcs)
-		}
-		if e.Last.After(last) {
-			last = e.Last
-		}
-	}
-	switch {
-	case !since.IsZero():
-		streak.Label = "In stock since"
-		streak.Value, streak.Unit = splitDur(now.Sub(since))
-		when := since.Local().Format("15:04")
-		if y, m, dd := since.Local().Date(); y != now.Year() || m != now.Month() || dd != now.Day() {
-			when = since.Local().Format("02.01. 15:04")
-		}
-		streak.Sub, streak.Title = sinceKey+", "+when, abs(since)
-	case !last.IsZero():
-		streak.Value, streak.Unit = splitDur(now.Sub(last))
-		streak.Unit += " ago"
-		streak.Title = abs(last)
-	default:
-		if !s.Since.IsZero() {
-			streak.Sub = "tracking since " + s.Since.Local().Format("02.01.2006")
-		}
-	}
-
-	var n24 int
-	var lens []time.Duration
-	for _, c := range changes {
-		if now.Sub(c.At) <= 24*time.Hour {
-			n24++
-		}
-		if !c.In && now.Sub(c.At) <= watch.Window {
-			lens = append(lens, c.For)
-		}
-	}
-	moves := tile{Label: "Stock changes 24 h", Value: strconv.Itoa(n24)}
-	if len(lens) > 0 {
-		slices.Sort(lens)
-		moves.Sub = "in stock " + compact(median(lens)) + " (30 d median)"
-	}
-	return []tile{inStock, cheap, streak, moves}
 }
 
 // almost are the servers new in the last 7 days that are just above a wish: priced for the first time this week,
@@ -831,17 +780,6 @@ func compact(d time.Duration) string {
 		return strconv.Itoa(int(d/time.Hour)) + "h"
 	}
 	return strconv.Itoa(int(d/(24*time.Hour))) + "d"
-}
-
-// splitDur is a tile's big number and unit: 47 "min", 5 "h", 3 "d".
-func splitDur(d time.Duration) (string, string) {
-	switch {
-	case d < time.Hour:
-		return strconv.Itoa(max(int(d/time.Minute), 0)), "min"
-	case d < 48*time.Hour:
-		return strconv.Itoa(int(d / time.Hour)), "h"
-	}
-	return strconv.Itoa(int(d / (24 * time.Hour))), "d"
 }
 
 // ago is "42m ago", or "never".

@@ -10,13 +10,14 @@
 @font-face { font-family: "Anthropic Sans"; src: url("fonts/SansWebVariable-TextRegular.woff2?v={{.FontVersion}}") format("woff2"); font-weight: 300 800; font-display: swap; }
 @font-face { font-family: "Anthropic Serif"; src: url("fonts/SerifWebVariable-TextRegular.woff2?v={{.FontVersion}}") format("woff2"); font-weight: 300 800; font-display: swap; }
 @font-face { font-family: "Anthropic Mono"; src: url("fonts/MonoVariableVariable-Regular.woff2?v={{.FontVersion}}") format("woff2"); font-display: swap; }
-/* Warm Editorial, dark: ../trakk's token set, measured there; not re-picked by eye. */
+/* Warm Editorial, dark: ../trakk's token set, measured there; not re-picked by eye. This page's own: --in is
+   --online brighter, stock must stand out from --out, the bar of a sold-out server. Text is never --faint: 3.3:1. */
 :root {
   color-scheme: dark;
   --bg: #1f1f1e; --panel: #1b1b1a; --border: #323230; --border-soft: #2a2a28;
   --ink: #faf9f5; --ink-dim: #e4e1d8; --wordmark: #f4f0e8; --muted: #9c9a92; --faint: #6f6d66;
-  --online: #5aa06a; --danger: #c14638; --danger-ink: #ec7e7e; --ochre: #d6a15a; --bad-1: #773b31;
-  --cell-empty: #262624; --axis: #6a685f; --s1: #3987e5;
+  --online: #5aa06a; --danger: #c14638; --danger-ink: #ec7e7e; --ochre: #d6a15a;
+  --in: #6cc07e; --out: #30302d; --raised: #2c2c2a; --line: #494944;
   --sans: "Anthropic Sans", system-ui, "Segoe UI", sans-serif;
   --serif: "Anthropic Serif", Georgia, serif;
   --mono: "Anthropic Mono", ui-monospace, Menlo, monospace;
@@ -25,118 +26,117 @@
 body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
 a { color: inherit; text-decoration: none; }
 a:hover { text-decoration: underline; text-decoration-color: var(--faint); }
+:focus-visible { outline: 2px solid var(--in); outline-offset: 2px; }
 
-.top { display: flex; align-items: center; gap: 8px 20px; padding: 14px 24px; border-bottom: 1px solid var(--border-soft); flex-wrap: wrap; }
+.top { display: flex; align-items: center; gap: 6px 20px; padding: 14px 24px; border-bottom: 1px solid var(--border-soft); flex-wrap: wrap; }
 .wordmark { font: 500 25px/1 var(--serif); color: var(--wordmark); }
-.top .meta { margin-left: auto; color: var(--muted); font-size: 13.5px; display: flex; flex-wrap: wrap; gap: 4px 0; align-items: center; }
-.top .meta > span + span::before { content: "·"; margin: 0 .55em; color: var(--faint); }
+.top .meta { margin-left: auto; color: var(--muted); font-size: 13.5px; display: flex; flex-wrap: wrap; gap: 2px 16px; align-items: center; }
 .top .meta b { color: var(--ink-dim); font-weight: 500; }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--online); margin-right: 7px; }
 .dot.bad { background: var(--danger); }
 .alert { margin: 16px 0 0; border: 1px solid rgba(193,70,56,.4); background: rgba(193,70,56,.1); border-radius: 10px; padding: 10px 16px; font-size: 13.5px; color: var(--danger-ink); }
 
-main { max-width: 1440px; margin: 0 auto; padding: 8px 24px 60px; }
-.h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 30px 0 12px; }
+main { max-width: 1440px; margin: 0 auto; padding: 0 24px 60px; }
+.now { padding: 34px 0 18px; }
+.now h1 { margin: 0; font: 500 38px/1.1 var(--serif); text-wrap: balance; }
+.now p { margin: 8px 0 0; color: var(--muted); }
+.now p b { color: var(--ink-dim); font-weight: 500; }
+.h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 38px 0 12px; }
 .h2 h2 { margin: 0; font: 500 21px/1.2 var(--serif); }
 .h2 p { margin: 0; color: var(--muted); font-size: 13px; }
 .h2 .more { margin-left: auto; font-size: 13px; color: var(--muted); }
 
-.panel { min-width: 0; border: 1px solid var(--border); border-radius: 12px;
-  background: linear-gradient(180deg, #20201e 0, var(--panel) 110px);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.035), 0 24px 60px -30px rgba(0,0,0,.7); }
+.panel { min-width: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
 .scroll { overflow-x: auto; }
-.empty { padding: 14px 22px; color: var(--muted); font-size: 14px; }
-
-.tiles { display: grid; grid-template-columns: repeat(4, 1fr); }
-.tile { padding: 18px 22px 16px; border-left: 1px solid var(--border); min-width: 0; }
-.tile:first-child { border-left: 0; }
-.tile .k { font-size: 11.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
-.tile .v { font: 500 34px/1.15 var(--serif); margin-top: 4px; }
-.tile .v small { font-size: 17px; color: var(--muted); margin-left: 3px; }
-.tile .s { font-size: 13px; color: var(--muted); margin-top: 2px; }
-.tile .s.ok { color: var(--online); }
-.tile.hl { background: linear-gradient(180deg, rgba(90,160,106,.16), transparent 75%); box-shadow: inset 0 2px 0 var(--online); border-top-left-radius: 12px; }
+.note { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
 
 table.t { width: 100%; border-collapse: collapse; font-size: 14px; }
-table.t th { text-align: left; font-size: 11px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: var(--faint);
-  padding: 12px 12px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+table.t th { text-align: left; font-size: 12.5px; font-weight: 500; color: var(--muted);
+  padding: 11px 12px 9px; border-bottom: 1px solid var(--border); white-space: nowrap; }
 table.t td { padding: 9px 12px; border-bottom: 1px solid var(--border-soft); white-space: nowrap; vertical-align: middle; }
 table.t tr:last-child td { border-bottom: 0; }
+table.t th:first-child, table.t td:first-child { padding-left: 22px; }
 table.t .num { text-align: right; font-variant-numeric: tabular-nums; }
 table.t td.rule { white-space: normal; min-width: 14em; }
 table.t tr.out td { color: var(--muted); }
 /* Just above a wish, in stock: shown under the wanted ones, muted (user); the pill says what it misses. */
 table.t tr.above td, table.t tr.above .name { color: var(--muted); }
 table.t tr.above .pill { opacity: .7; }
-table.t tr.above .near { margin-left: 2px; }
 table.t tr:hover td { background: rgba(255,255,255,.018); }
 .name { font-weight: 500; color: var(--ink); }
 .sub { color: var(--muted); font-size: 12.5px; }
-.ct { font-family: var(--mono); font-size: 12px; color: var(--muted); margin-left: 6px; }
+.ct { font-family: var(--mono); font-size: 12px; color: var(--muted); }
 /* Second line of a cell, like the price's setup line: code and cores below, in every server table (user). */
-.l2 { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); white-space: nowrap; margin-top: 1px; }
-.l2 .code, .l2.ct { margin-left: 0; font-size: 11.5px; }
-.l2.ct { display: block; }
+.l2 { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; margin-top: 1px; }
+.l2 .code { margin-left: 0; }
 /* The order link is a cart icon everywhere (user). */
-.ord { display: inline-flex; color: var(--muted); vertical-align: middle; }
-.ord:hover { color: var(--ink); text-decoration: none; }
-.ord svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ord { display: inline-grid; place-items: center; width: 32px; height: 32px; margin: -5px 0; border-radius: 8px; color: var(--ink); }
+.ord:hover { background: var(--raised); text-decoration: none; }
+.ord svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .x { font-variant-numeric: tabular-nums; font-weight: 500; }
-.x.up { color: var(--online); } .x.down { color: var(--danger-ink); } .x.eq { color: var(--muted); }
-.pd { font-size: 11.5px; margin-right: 8px; font-weight: 500; }
-.pd.down { color: var(--online); } .pd.up { color: var(--danger-ink); }
-.old { color: var(--faint); text-decoration: line-through; margin-right: 4px; }
+.x.up { color: var(--in); } .x.down { color: var(--danger-ink); } .x.eq { color: var(--muted); }
+.pd { font-size: 12px; margin-right: 8px; font-weight: 500; }
+.pd.down { color: var(--in); } .pd.up { color: var(--danger-ink); }
+.old { color: var(--muted); text-decoration: line-through; margin-right: 6px; }
 
-.pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 1px 9px; border-radius: 99px;
+.pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 20px; padding: 0 9px; border-radius: 99px;
   border: 1px solid var(--border); color: var(--ink-dim); white-space: nowrap; }
 .pill.on, .pill.slow { padding-left: 8px; }
 .pill.on::before, .pill.slow::before { content: ""; width: 7px; height: 7px; border-radius: 50%; }
-.pill.on { border-color: rgba(90,160,106,.45); } .pill.on::before { background: var(--online); }
-.pill.slow { border-color: rgba(214,161,90,.45); } .pill.slow::before { background: var(--ochre); }
+.pill.on { border-color: rgba(108,192,126,.5); } .pill.on::before { background: var(--in); }
+.pill.slow { border-color: rgba(214,161,90,.5); } .pill.slow::before { background: var(--ochre); }
 .pill.soon { color: var(--ochre); border-style: dashed; }
 .pill.bad { color: var(--danger-ink); border-color: rgba(193,70,56,.5); }
-.pill.faint { color: var(--faint); border-style: dashed; }
-.pills { display: inline-flex; flex-wrap: wrap; gap: 4px; vertical-align: middle; }
+.pill.faint { color: var(--muted); border-style: dashed; }
+.pills { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; vertical-align: middle; }
 /* The product code beside a name: an id, not a state, so no pill (user: "gedämpft oder kleiner"). */
-.code { font-family: var(--mono); font-size: 11.5px; font-weight: 400; color: var(--muted); margin-left: 7px; white-space: nowrap; }
+.code { font-family: var(--mono); font-size: 12px; font-weight: 400; color: var(--muted); margin-left: 7px; white-space: nowrap; }
 .top .meta .chans { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.top .meta .chans .pill { font-size: 11.5px; padding: 0 8px; }
-.na { color: var(--faint); font-size: 13px; }
+.na { color: var(--muted); font-size: 13px; }
 table.t th.dcc, table.t td.dcc { text-align: center; padding-left: 4px; padding-right: 4px; }
 table.v th, table.v td { padding-left: 8px; padding-right: 8px; }
 table.v td.cpu, table.v td.disks { white-space: normal; min-width: 9em; }
-table.v .pill { padding: 1px 7px; gap: 5px; }
-table.v .setup { display: block; font-size: 11.5px; color: var(--muted); margin-top: 1px; }
+table.v .pill { padding: 0 7px; gap: 5px; }
+table.v .setup { display: block; font-size: 12px; color: var(--muted); margin-top: 1px; }
 table.v .setup .pd { margin-right: 4px; }
-.gh { display: inline-flex; color: var(--muted); margin-left: 14px; }
-.gh:hover { color: var(--ink); }
-.gh svg { width: 18px; height: 18px; fill: currentColor; }
+table.t td.m { display: none; }
 .zero { color: var(--ochre); }
-.last.now { color: var(--online); }
+.last.now { color: var(--in); }
 
-.hist { padding: 16px 22px 18px; }
-.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12.5px; color: var(--muted); }
-.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
-.hv { margin-top: 18px; }
-.hv h3 { margin: 0 0 6px; font-size: 14.5px; font-weight: 500; }
-.hv h3 span { color: var(--muted); font-weight: 400; font-size: 13px; margin-left: 8px; }
-.hv h3 .was { color: var(--ochre); font-size: 12px; }
-.hrow { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: 12px; height: 22px; }
+.hist { padding: 14px 22px 20px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--muted); }
+.legend i { display: inline-block; width: 11px; height: 11px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.axis, .hrow { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; align-items: center; }
+.axis { position: sticky; top: 0; z-index: 3; background: var(--panel); padding: 10px 0 6px; font-size: 12px; color: var(--muted); }
+.axis div { position: relative; height: 18px; }
+.axis span { position: absolute; white-space: nowrap; }
+.axis .end { transform: translateX(-100%); }
+.hv { padding-top: 12px; }
+.hv + .hv { margin-top: 14px; border-top: 1px solid var(--border-soft); }
+.hv h3 { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 9px; font-size: 14.5px; font-weight: 500; }
+.hv h3 .code { margin-left: 0; }
+.hv h3 .desc { color: var(--muted); font-weight: 400; font-size: 13px; }
+.hv h3 .was { color: var(--ochre); font-weight: 400; font-size: 12px; }
+.hrow { height: 21px; }
 .hrow .dc { font-family: var(--mono); font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hrow svg { width: 100%; height: 14px; display: block; border-radius: 3px; background: var(--cell-empty); }
-.h-out { fill: var(--bad-1); } .h-in { fill: var(--online); } .h-slow { fill: var(--ochre); }
-.facts { display: flex; flex-wrap: wrap; gap: 2px .4em; align-items: baseline; margin: 2px 0 8px; font-size: 13px; color: var(--ink-dim); }
-.facts .lbl { font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-right: 9px; }
+/* No data is the bar itself; polled time lies over it as sold out, stock over that. Sold out is the normal state and
+   stays quiet: in red it was 90 % of the page's ink and hid the restocks. */
+.bar { position: relative; isolation: isolate; height: 14px; border-radius: 3px; overflow: hidden; }
+.bar, .nodata { background: repeating-linear-gradient(135deg, #3b3b37 0 1px, var(--panel) 1px 5px); }
+.bar i { position: absolute; top: 0; bottom: 0; }
+.bar .tick { z-index: 1; width: 1px; background: var(--line); }
+.h-out { background: var(--out); }
+/* 3 px at least: a 20 min stay is half a pixel of 30 days, a fifth on a phone. Its true length is in the tooltip. */
+.bar .h-in, .bar .h-slow { z-index: 2; min-width: 3px; }
+.h-in { background: var(--in); } .h-slow { background: var(--ochre); }
+.facts { display: flex; flex-wrap: wrap; gap: 0 .35em; margin: 1px 0 7px; font-size: 13px; color: var(--ink-dim); }
 /* After a part, not between two: a wrapped line must not start with it. */
-.facts span:not(.lbl, :last-child)::after { content: "·"; margin-left: .4em; color: var(--muted); }
-.near { font-size: 11px; color: var(--ochre); border: 1px dashed rgba(214,161,90,.5); border-radius: 99px; padding: 0 7px; margin-left: 8px; font-weight: 400; white-space: nowrap; }
-.hv h3 span.near { color: var(--ochre); font-size: 11px; }
-.new { font-size: 11px; color: var(--s1); border: 1px solid rgba(57,135,229,.5); border-radius: 99px; padding: 0 7px; margin-left: 8px; }
-.seg { display: inline-flex; gap: 2px; border: 1px solid var(--border); border-radius: 8px; padding: 2px; }
-.seg a, .seg b { padding: 1px 10px; border-radius: 6px; font-weight: 400; }
-.seg b { background: #2c2c2a; color: var(--ink); }
-.axis { display: grid; grid-template-columns: 110px 1fr; gap: 12px; margin-top: 4px; }
-.axis div:last-child { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 11px; color: var(--axis); }
+.facts span:not(:last-child)::after { content: ","; }
+.near { font-size: 12px; color: var(--ochre); border: 1px dashed rgba(214,161,90,.5); border-radius: 99px; padding: 0 8px; font-weight: 400; white-space: nowrap; }
+.seg { display: inline-flex; gap: 2px; border: 1px solid var(--border); border-radius: 9px; padding: 2px; }
+.seg a, .seg b { padding: 5px 12px; border-radius: 7px; font-weight: 400; }
+.seg a:hover { text-decoration: none; color: var(--ink); }
+.seg b { background: var(--raised); color: var(--ink); }
 .quiet { margin-top: 16px; font-size: 13px; color: var(--muted); }
 
 /* Activity: stock log + pushes + digests, one line per entry on fixed columns, so the rows read as a table (user). */
@@ -145,49 +145,60 @@ table.v .setup .pd { margin-right: 4px; }
 .act > li:last-child { border-bottom: 0; }
 .act .row { display: grid; grid-template-columns: 76px 58px minmax(150px, 1.1fr) minmax(0, 1.5fr) 118px minmax(110px, 1fr) 160px;
   align-items: center; gap: 12px; padding: 7px 22px; font-size: 13.5px; min-height: 38px; }
-.act .when { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12.5px; white-space: nowrap; }
-.act .kind { font-size: 10.5px; font-weight: 500; letter-spacing: .1em; text-transform: uppercase; border-radius: 4px; padding: 1px 6px; justify-self: start; }
-.act .kind.in { color: var(--online); background: rgba(90,160,106,.12); }
-.act .kind.out { color: var(--danger-ink); background: rgba(193,70,56,.12); }
-.act .kind.price { color: #7fb0f0; background: rgba(57,135,229,.12); }
-.act .kind.digest { color: #b3aaf2; background: rgba(144,133,233,.14); }
+.act .when { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; white-space: nowrap; }
+.act .kind { font-size: 12px; font-weight: 500; border-radius: 4px; padding: 0 6px; justify-self: start; }
+.act .kind.in { color: var(--in); background: rgba(90,160,106,.14); }
+.act .kind.out { color: var(--muted); background: var(--border-soft); }
+.act .kind.price { color: #7fb0f0; background: rgba(57,135,229,.14); }
+.act .kind.digest { color: #b3aaf2; background: rgba(144,133,233,.15); }
 .act .srv { display: flex; align-items: baseline; gap: 7px; min-width: 0; white-space: nowrap; overflow: hidden; }
-.act .srv .name { font-weight: 500; }
 .act .srv .code { margin-left: 0; }
 .act .spec { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .act .pr { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.act .pr .old { margin-right: 4px; }
-.act .pr .down { color: var(--online); } .act .pr .up { color: var(--danger-ink); }
+.act .pr .down { color: var(--in); } .act .pr .up { color: var(--danger-ink); }
 .act .dcs { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; min-width: 0; }
-.act .after { color: var(--muted); font-size: 12.5px; margin-left: 4px; white-space: nowrap; }
-.act .pill { font-size: 11.5px; padding: 0 7px; gap: 5px; line-height: 18px; }
-.act .pill.on, .act .pill.slow { padding-left: 6px; }
-.act .pill.sent { color: var(--muted); }
+.act .after { color: var(--muted); font-size: 13px; margin-left: 4px; white-space: nowrap; }
 .act .del { justify-self: start; min-width: 0; }
+.act .del .pill { white-space: normal; border-radius: 10px; }
+.act .sent { color: var(--muted); }
+#activity details { border-top: 1px solid var(--border-soft); }
+#activity summary { padding: 10px 22px; font-size: 13px; color: var(--muted); cursor: pointer; }
+#activity summary:hover { color: var(--ink); }
 .act .dig { color: var(--ink-dim); grid-column: 3 / 6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .act li.fresh { animation: fresh 2.4s ease-out; }
 @keyframes fresh { from { background: rgba(90,160,106,.14); } to { background: transparent; } }
 @media (prefers-reduced-motion: reduce) { .act li.fresh { animation: none; } }
-.srvname { display: inline-flex; align-items: center; gap: 6px; }
+.srvname { display: inline-flex; align-items: center; gap: 4px; }
+.srvname .near { margin-left: 4px; }
 
-.foot { margin-top: 30px; font-size: 12.5px; color: var(--faint); }
+.foot { margin-top: 30px; font-size: 13px; color: var(--muted); }
+.foot a { text-decoration: underline; text-decoration-color: var(--faint); }
 
 @media (max-width: 760px) {
-  .top { padding: 12px 16px; } main { padding: 4px 16px 48px; }
+  .top { padding: 12px 16px; } main { padding: 0 16px 48px; }
   .top .meta { margin-left: 0; }
-  .tiles { grid-template-columns: 1fr 1fr; }
-  .tile { padding: 14px 16px; }
-  .tile:nth-child(3) { border-left: 0; } .tile:nth-child(n+3) { border-top: 1px solid var(--border); }
-  .tile .v { font-size: 28px; }
-  .hist { padding: 14px 16px; }
-  .hrow, .axis { grid-template-columns: 64px 1fr; gap: 8px; }
-  .act .row { grid-template-columns: 70px 40px minmax(0, 1fr) auto; gap: 4px 8px; padding: 9px 14px; }
-  .act .spec { display: none; }
-  .act .when { grid-row: 1; }
-  .act .srv, .act .dig { grid-column: 3; grid-row: 1; }
-  .act .pr { grid-column: 1 / 3; grid-row: 2; text-align: left; }
-  .act .dcs { grid-column: 3; grid-row: 2; }
-  .act .del { grid-column: 4; grid-row: 2; justify-self: end; }
+  .now { padding: 24px 0 14px; } .now h1 { font-size: 30px; }
+  .seg a, .seg b { padding: 10px 14px; }
+  .hist { padding: 12px 14px 16px; }
+  .axis, .hrow { grid-template-columns: 42px minmax(0, 1fr); gap: 8px; }
+  .axis span:nth-child(even) { display: none; }
+  table.t th:first-child, table.t td:first-child { padding-left: 14px; }
+  /* A server is a block, not a row: its DCs were off screen to the right. */
+  table.v, table.v tbody { display: block; }
+  table.v tr:first-child, table.v td.d { display: none; }
+  table.v tr { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto 44px; gap: 2px 10px; padding: 14px 8px 14px 16px; border-bottom: 1px solid var(--border-soft); }
+  table.v tr:last-child { border-bottom: 0; }
+  table.t.v td { padding: 0; border: 0; white-space: normal; }
+  table.v .srvname { flex-wrap: wrap; } table.v .srvname .near { margin-left: 0; }
+  table.v .ord { position: absolute; right: 8px; top: 12px; width: 44px; height: 44px; margin: 0; }
+  table.t.v td.m { display: block; grid-column: 1 / -1; font-size: 13.5px; color: var(--muted); }
+  .m .pills { display: flex; margin-top: 8px; }
+  .note .dt { display: none; }
+  .act .row { grid-template-columns: 76px 46px minmax(0, 1fr) auto; gap: 4px 8px; padding: 10px 14px; }
+  .act .spec, .act .srv .code, .act .sent, .act .dcs:empty, .act .del:empty { display: none; }
+  .act .dig { grid-column: 3 / 5; white-space: normal; }
+  .act .dcs, .act .del { grid-column: 3 / 5; }
+  #activity summary { padding: 12px 14px; }
 }
 </style>
 </head>
@@ -200,21 +211,62 @@ table.v .setup .pd { margin-right: 4px; }
     <span>catalog <b title="{{abs .CatalogAt}}"{{if not .CatalogAt.IsZero}} data-at="{{.CatalogAt.Unix}}"{{end}}>{{ago .CatalogAt}}</b></span>
     {{if or .Channels .ChannelsOff}}<span class="chans">notify {{range .Channels}}<span class="pill">{{.}}</span>{{end}}{{range .ChannelsOff}}<span class="pill faint" title="switched off with ! in BACKEND_NOTIFY_URLS"><s>{{.}}</s> off</span>{{end}}</span>{{end}}
   </div>
-  <a class="gh" href="https://github.com/trick77/ovh-restock" title="Source on GitHub" aria-label="Source on GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></a>
 </header>
 <main>
-{{if .PollErr}}<p class="alert">Last poll failed: {{.PollErr}}</p>{{end}}
-{{if .CatErr}}<p class="alert">Catalog fetch failed: {{.CatErr}}</p>{{end}}
+{{/* What comes and goes sits in a <div> of its own that is always there: the live update swaps main's children by
+     index, and one more or less would replace them all and make the page jump. */}}
+<div>{{if .PollErr}}<p class="alert">Last poll failed: {{.PollErr}}</p>{{end}}
+{{if .CatErr}}<p class="alert">Catalog fetch failed: {{.CatErr}}</p>{{end}}</div>
 
-<div class="h2"><h2>Now</h2><p>{{range $i, $d := .Datacenters}}{{if $i}} · {{end}}{{$d}}{{end}}</p></div>
-<section class="panel tiles">
-{{range .Tiles}}  <div class="tile{{if .Highlight}} hl{{end}}"><div class="k">{{.Label}}</div><div class="v"{{if .Title}} title="{{.Title}}"{{end}}>{{.Value}}{{if .Unit}}<small>{{.Unit}}</small>{{end}}</div><div class="s{{if .SubClass}} {{.SubClass}}{{end}}">{{.Sub}}{{range .Parts}}<span{{if .Class}} class="{{.Class}}"{{end}}{{if .Title}} title="{{.Title}}"{{end}}>{{.Text}}</span>{{end}}</div></div>
-{{end}}</section>
+<div class="now">{{with .Headline}}<h1>{{.Title}}</h1>
+<p>{{if not .At.IsZero}}{{.Lead}} <b title="{{abs .At}}" data-at="{{.At.Unix}}">{{ago .At}}</b>{{end}}{{.Rest}}{{if .Stay}} Wanted stock usually lasts <b>{{.Stay}}</b> (30-day median).{{end}}</p>{{end}}</div>
+<div>{{if .InStock}}
+<section class="panel scroll" id="stock">{{template "rows" (rowsOf .InStock $)}}</section>
+<p class="note"><span class="dt">✕ sold out there, blank: not offered there.</span>{{if .Ref}} Multi and single: CPU speed against {{.RefCPU}} ({{.Ref.Cores}}C/{{.Ref.Threads}}T).{{end}}{{if gt (len .InStock) (len .Wanted)}} Muted: just above a wish, never pushed.{{end}}</p>
+{{end}}</div>
 
-<div class="h2"><h2>Wanted and in stock</h2><p>Ordered by price, just above muted.{{if .Ref}} CPU speed against the reference CPU {{.RefCPU}} ({{.Ref.Cores}}C/{{.Ref.Threads}}T).{{end}}</p></div>
-<section class="panel scroll">
-{{if not .Wanted}}<div class="empty">Nothing wanted is in stock right now.</div>{{end}}{{if .InStock}}{{template "rows" (rowsOf .InStock $)}}{{end}}
+<div>{{if .Activity}}
+<div class="h2"><h2>Activity</h2><p>Stock, prices, pushes and digests of wanted and just-above servers, newest first.</p></div>
+<section class="panel" id="activity">
+<ul class="act">
+{{range .Activity}}{{template "actrow" .}}{{end}}</ul>
+{{if .Older}}<details><summary>{{len .Older}} older</summary>
+<ul class="act">
+{{range .Older}}{{template "actrow" .}}{{end}}</ul>
+</details>{{end}}
 </section>
+{{end}}</div>
+
+<div class="h2"><h2>History</h2><p>Last {{.Days}} days, wanted and just above.</p><span class="more seg">{{if eq .Days 30}}<b>30 days</b><a href="?days=7{{if .ShowAll}}&all=1{{end}}">7 days</a>{{else}}<a href="?days=30{{if .ShowAll}}&all=1{{end}}">30 days</a><b>7 days</b>{{end}}</span></div>
+<section class="panel hist">
+  <div class="legend"><span><i class="h-in"></i>Orderable 1H</span><span><i class="h-slow"></i>Orderable 72H</span><span><i class="h-out"></i>Sold out</span><span><i class="nodata"></i>No data</span></div>
+{{if .History}}  <div class="axis"><b></b><div>{{range .Ticks}}<span{{if .End}} class="end"{{end}} style="left:{{pos .X $.HistW}}%">{{.Text}}</span>{{end}}</div></div>
+{{end}}{{range .History}}  <div class="hv"><h3>{{.Name}}{{if .Code}}<span class="code">{{.Code}}</span>{{end}}<span class="desc">{{.Desc}}</span>{{if .Near}}<span class="near">just above: {{.Near}}</span>{{end}}{{if .Was.Text}}<span class="was">{{.Was.Text}}</span>{{end}}</h3>
+  <div class="facts">{{range .Facts}}<span{{if .Title}} title="{{.Title}}"{{end}}>{{.Text}}</span>{{end}}</div>
+{{range .Rows}}    <div class="hrow"><span class="dc">{{.DC}}</span><div class="bar" role="img" aria-label="{{.DC}} stock history">{{range $.Ticks}}<i class="tick" style="left:{{pos .X $.HistW}}%"></i>{{end}}{{range .Rects}}<i class="{{.Class}}" style="left:min({{pos .X $.HistW}}%, 100% - 3px);width:{{pos .W $.HistW}}%"{{if .Title}} title="{{.Title}}"{{end}}></i>{{end}}</div></div>
+{{end}}  </div>
+{{else}}  <div class="quiet">No wanted variant was in stock in the last {{.Days}} days{{if .Since}} (tracking since {{abs .Since}}){{end}}.</div>
+{{end}}
+{{if and .History .Quiet}}  <div class="quiet">{{len .Quiet}} more servers without stock in {{.Days}} days: {{range $i, $q := .Quiet}}{{if lt $i 12}}{{if $i}}, {{end}}{{$q}}{{end}}{{end}}{{if gt (len .Quiet) 12}} …{{end}}</div>{{end}}
+</section>
+
+<div>{{if .Almost}}
+<div class="h2"><h2>Almost</h2><p>New this week, just above a wish.</p></div>
+<section class="panel scroll">
+<table class="t">
+<tr><th>Server</th><th>CPU</th><th class="num">RAM</th><th>Disks</th><th class="num">€/mo</th><th>Misses</th><th>Listed</th></tr>
+{{range .Almost}}<tr>
+  <td>{{template "server" .}}</td>
+  <td class="cpu">{{template "cpu" .}}</td>
+  <td class="num">{{.RAM}} GB</td>
+  <td>{{template "disks" .}}</td>
+  <td class="num">{{if .Priced}}{{printf "%.2f" .Rent}}{{else}}?{{end}}</td>
+  <td><span class="near">{{.Why}}</span></td>
+  <td class="sub" title="{{abs .Listed}}">{{ago .Listed}}</td>
+</tr>
+{{end}}</table>
+</section>
+{{end}}</div>
 
 <div class="h2"><h2>Wishes</h2><p>What config.json asks for, and what just misses it.</p></div>
 <section class="panel scroll">
@@ -230,56 +282,17 @@ table.v .setup .pd { margin-right: 4px; }
 {{end}}</table>
 </section>
 
-{{if .Almost}}
-<div class="h2"><h2>Almost</h2><p>New this week, just above a wish.</p></div>
-<section class="panel scroll">
-<table class="t">
-<tr><th>Server</th><th>CPU</th><th class="num">RAM</th><th>Disks</th><th class="num">€/mo</th><th>Misses</th><th>Listed</th></tr>
-{{range .Almost}}<tr>
-  <td>{{template "server" .}}</td>
-  <td class="cpu">{{template "cpu" .}}</td>
-  <td class="num">{{.RAM}} GB</td>
-  <td>{{range $i, $d := .Disks}}{{if $i}} + {{end}}{{$d}}{{end}}</td>
-  <td class="num">{{if .Priced}}{{printf "%.2f" .Rent}}{{else}}?{{end}}</td>
-  <td><span class="near">{{.Why}}</span></td>
-  <td class="sub" title="{{abs .Listed}}">{{ago .Listed}}<span class="new">new</span></td>
-</tr>
-{{end}}</table>
-</section>
-{{end}}
-
-<div class="h2"><h2>History</h2><p>Last {{.Days}} days, wanted and just above.</p><span class="more seg">{{if eq .Days 30}}<b>30 days</b><a href="?days=7{{if .ShowAll}}&all=1{{end}}">7 days</a>{{else}}<a href="?days=30{{if .ShowAll}}&all=1{{end}}">30 days</a><b>7 days</b>{{end}}</span></div>
-<section class="panel hist">
-  <div class="legend"><span><i style="background:var(--online)"></i>Orderable 1H</span><span><i style="background:var(--ochre)"></i>Orderable 72H</span><span><i style="background:var(--bad-1)"></i>Sold out</span><span><i style="background:var(--cell-empty);outline:1px solid var(--border)"></i>No data</span></div>
-{{range .History}}  <div class="hv"><h3>{{.Name}}{{if .Code}}<span class="code">{{.Code}}</span>{{end}}{{if .Near}}<span class="near">just above: {{.Near}}</span>{{end}}<span>{{.Desc}}</span>{{if .Was.Text}}<span class="was">{{.Was.Text}}</span>{{end}}</h3>
-  <div class="facts"><span class="lbl">Stock</span>{{range .Facts}}<span{{if .Title}} title="{{.Title}}"{{end}}>{{.Text}}</span>{{end}}</div>
-{{range .Rows}}    <div class="hrow"><span class="dc">{{.DC}}</span><svg viewBox="0 0 {{$.HistW}} 1" preserveAspectRatio="none" role="img" aria-label="{{.DC}} stock history">{{range .Rects}}<rect x="{{.X}}" y="0" width="{{.W}}" height="1" class="{{.Class}}">{{if .Title}}<title>{{.Title}}</title>{{end}}</rect>{{end}}</svg></div>
-{{end}}  </div>
-{{else}}  <div class="quiet">No wanted variant was in stock in the last {{.Days}} days{{if .Since}} (tracking since {{abs .Since}}){{end}}.</div>
-{{end}}{{if .History}}  <div class="axis"><div></div><div>{{range .Axis}}<span>{{.}}</span>{{end}}</div></div>{{end}}
-{{if and .History .Quiet}}  <div class="quiet">{{len .Quiet}} more servers without stock in {{.Days}} days: {{range $i, $q := .Quiet}}{{if lt $i 12}}{{if $i}}, {{end}}{{$q}}{{end}}{{end}}{{if gt (len .Quiet) 12}} …{{end}}</div>{{end}}
-</section>
-
-{{if .Activity}}
-<div class="h2"><h2>Activity</h2><p>Stock, prices, pushes and digests of wanted and just-above servers, newest first.</p></div>
-<section class="panel" id="activity">
-<ul class="act">
-{{range .Activity}}  <li data-key="{{.At.Unix}}-{{.Kind}}-{{.FQN}}{{.Text}}"><div class="row">{{template "actrow" .}}</div></li>
-{{end}}</ul>
-</section>
-{{end}}
-
-{{if .Prices}}
+<div>{{if .Prices}}
 <div class="h2"><h2>Price changes</h2><p>Catalog prices, net of VAT. Wanted variants first.</p>{{if .MorePrices}}<a class="more" href="?all=1">all variants</a>{{end}}</div>
 <section class="panel scroll">
 <table class="t">
 <tr><th>Date</th><th>Server</th><th>Config</th><th class="num">€/mo</th><th class="num">Setup</th></tr>
 {{range .Prices}}<tr><td title="{{abs .At}}">{{.At.Local.Format "02.01.2006"}}</td><td><span class="name">{{.Name}}</span>{{if .Code}}<span class="code">{{.Code}}</span>{{end}}</td><td class="sub">{{.Config}}</td>
-  <td class="num">{{if .OldRent}}<span class="old">{{.OldRent}}</span>→ {{end}}<span class="{{.Rent.Class}}">{{.Rent.Text}}</span></td>
-  <td class="num">{{if .OldSetup}}<span class="old">{{.OldSetup}}</span>→ {{end}}<span class="{{.Setup.Class}}">{{.Setup.Text}}</span></td></tr>
+  <td class="num">{{if .OldRent}}<span class="old">{{.OldRent}}</span>{{end}}<span class="{{.Rent.Class}}">{{.Rent.Text}}</span></td>
+  <td class="num">{{if .OldSetup}}<span class="old">{{.OldSetup}}</span>{{end}}<span class="{{.Setup.Class}}">{{.Setup.Text}}</span></td></tr>
 {{end}}</table>
 </section>
-{{end}}
+{{end}}</div>
 
 {{if .ShowAll}}
 <div class="h2"><h2>All {{.AllCount}} variants</h2><p>Every configuration listed in these datacenters.</p><a class="more" href="./">hide</a></div>
@@ -287,7 +300,7 @@ table.v .setup .pd { margin-right: 4px; }
 {{else}}
 <div class="h2"><h2><a href="?all=1">Show all {{.AllCount}} variants</a></h2><p>Every configuration listed in these datacenters.</p></div>
 {{end}}
-<div class="foot">{{if .Since}}Tracking since {{abs .Since}}. {{end}}Prices from the FR catalog, net of VAT.{{if .Ref}} CPU figures: PassMark.{{end}} Source on <a href="https://github.com/trick77/ovh-restock">GitHub</a>.</div>
+<div class="foot">{{if .Since}}Tracking since {{abs .Since}}. {{end}}Prices from the FR catalog, net of VAT.{{if .Ref}} CPU figures: PassMark.{{end}} <a href="https://github.com/trick77/ovh-restock">Source on GitHub</a>.</div>
 </main>
 <script>
 // Live update (user: the full reload every minute made the page jump while reading). /events says when a poll ran;
@@ -303,12 +316,13 @@ table.v .setup .pd { margin-right: 4px; }
     return Math.floor(d / 86400) + "d ago";
   };
   const tick = () => document.querySelectorAll("[data-at]").forEach((el) => { el.textContent = ago(+el.dataset.at); });
-  // norm is a section as compared: ticking ages and the fresh highlight are no change. The other ages ("now · 2h")
+  // norm is a section as compared: ticking ages, the fresh highlight and an opened log are no change. The other ages ("now, 2h")
   // are server text; a section whose stock didn't change differs only there, and is swapped then.
   const norm = (el) => {
     const c = el.cloneNode(true);
     c.querySelectorAll("[data-at]").forEach((x) => { x.textContent = ""; });
-    c.querySelectorAll(".fresh").forEach((x) => x.classList.remove("fresh"));
+    c.querySelectorAll("[data-key]").forEach((x) => { x.removeAttribute("class"); });
+    c.querySelectorAll("details").forEach((x) => { x.open = false; });
     return c.outerHTML;
   };
   const keys = () => new Set([...document.querySelectorAll(".act li[data-key]")].map((el) => el.dataset.key));
@@ -325,11 +339,18 @@ table.v .setup .pd { margin-right: 4px; }
       if (meta && nmeta && norm(meta) !== norm(nmeta)) meta.replaceWith(nmeta);
       const a = document.querySelector("main"), b = doc.querySelector("main");
       if (!a || !b) return;
-      // Tables scrolled sideways keep their place (phone: the DC columns).
-      const lefts = [...a.querySelectorAll(".scroll")].map((el) => el.scrollLeft);
+      const older = b.querySelector("#activity details");
+      if (older && a.querySelector("#activity details")?.open) older.open = true;
       if (a.children.length !== b.children.length) a.replaceChildren(...b.children);
-      else [...b.children].forEach((n, i) => { if (norm(a.children[i]) !== norm(n)) a.children[i].replaceWith(n); });
-      a.querySelectorAll(".scroll").forEach((el, i) => { if (lefts[i]) el.scrollLeft = lefts[i]; });
+      else [...b.children].forEach((n, i) => {
+        const o = a.children[i];
+        if (norm(o) === norm(n)) return;
+        // A table scrolled sideways keeps its place; a child holds one at most.
+        const table = (el) => el.matches(".scroll") ? el : el.querySelector(".scroll");
+        const left = table(o)?.scrollLeft;
+        o.replaceWith(n);
+        if (left && table(n)) table(n).scrollLeft = left;
+      });
       document.querySelectorAll(".act li[data-key]").forEach((li) => {
         if (seen.size && !seen.has(li.dataset.key)) li.classList.add("fresh");
       });
@@ -365,18 +386,21 @@ table.v .setup .pd { margin-right: 4px; }
 </html>
 {{define "order"}}<a class="ord" href="{{.}}" title="{{.}}" aria-label="order"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg></a>{{end}}
 {{define "server"}}<span class="srvname"><span class="name" title="{{.FQN}}">{{.Label}}</span>{{if not .Out}}{{template "order" .OrderURL}}{{end}}{{if .Near}}<span class="near" title="Misses one rule narrowly. Tracked like wanted ones, never pushed.">just above: {{.Near}}</span>{{end}}</span>{{with code .Name .PlanCode}}<span class="l2"><span class="code">{{.}}</span></span>{{end}}{{end}}
-{{define "actrow"}}<span class="when" data-at="{{.At.Unix}}" title="{{abs .At}}">{{ago .At}}</span><span class="kind {{.Kind}}">{{.Kind}}</span>{{if .Text}}<span class="dig">{{.Text}}</span>{{else}}<span class="srv"><span class="name">{{.Name}}</span>{{if .Code}}<span class="code">{{.Code}}</span>{{end}}</span><span class="spec">{{.Spec}}</span><span class="pr">{{if .Old}}<span class="old">{{.Old}}</span><span class="{{.PriceClass}}">{{.Price}}</span>{{else}}{{.Price}}{{end}}</span>{{end}}<span class="dcs">{{range .DCs}}<span class="{{.Class}}" title="{{.Title}}">{{.Text}}</span>{{end}}{{if .After}}<span class="after">{{.After}}</span>{{end}}</span><span class="del">{{if .Delivery.Text}}<span class="{{.Delivery.Class}}"{{if .Delivery.Title}} title="{{.Delivery.Title}}"{{end}}>{{.Delivery.Text}}</span>{{end}}</span>{{end}}
+{{define "actrow"}}  <li data-key="{{.At.Unix}}-{{.Kind}}-{{.FQN}}{{.Text}}"><div class="row"><span class="when" data-at="{{.At.Unix}}" title="{{abs .At}}">{{ago .At}}</span><span class="kind {{.Kind}}">{{.Kind}}</span>{{if .Text}}<span class="dig">{{.Text}}</span>{{else}}<span class="srv"><span class="name">{{.Name}}</span>{{if .Code}}<span class="code">{{.Code}}</span>{{end}}</span><span class="spec">{{.Spec}}</span><span class="pr">{{if .Old}}<span class="old">{{.Old}}</span><span class="{{.PriceClass}}">{{.Price}}</span>{{else}}{{.Price}}{{end}}</span>{{end}}<span class="dcs">{{range .DCs}}<span class="{{.Class}}" title="{{.Title}}">{{.Text}}</span>{{end}}{{if .After}}<span class="after">{{.After}}</span>{{end}}</span><span class="del">{{if .Delivery.Text}}<span class="{{.Delivery.Class}}"{{if .Delivery.Title}} title="{{.Delivery.Title}}"{{end}}>{{.Delivery.Text}}</span>{{end}}</span></div></li>
+{{end}}
 {{define "cpu"}}{{.CPUName}}{{if .Cores}}<span class="l2 ct">{{.Cores}}</span>{{end}}{{end}}
+{{define "disks"}}{{range $i, $d := .Disks}}{{if $i}} + {{end}}{{$d}}{{end}}{{end}}
 {{define "rows"}}<table class="t v">
 <tr><th>Server</th><th>CPU</th>{{if .Page.Ref}}<th class="num" title="CPU Mark against {{.Page.RefCPU}}">Multi</th><th class="num" title="Single thread rating against {{.Page.RefCPU}}">Single</th>{{end}}<th class="num">RAM</th><th>Disks</th><th class="num" title="monthly, setup below">€/mo</th><th title="Last seen in stock">Last seen</th>{{range .Page.DCLabels}}<th class="dcc" title="{{.Title}}">{{.Text}}</th>{{end}}</tr>
 {{range .Rows}}<tr{{if .Out}} class="out"{{else if .Near}} class="above"{{end}}>
   <td>{{template "server" .}}</td>
-  <td class="cpu">{{template "cpu" .}}</td>
-  {{if $.Page.Ref}}<td class="num"><span class="{{.Multi.Class}}" title="{{.Multi.Title}}">{{.Multi.Text}}</span></td><td class="num"><span class="{{.Single.Class}}" title="{{.Single.Title}}">{{.Single.Text}}</span></td>{{end}}
-  <td class="num">{{.RAM}} GB</td>
-  <td class="disks">{{range $i, $d := .Disks}}{{if $i}} + {{end}}{{$d}}{{end}}</td>
-  <td class="num">{{if .Price.Text}}<span class="{{.Price.Class}}" title="{{.Price.Title}}">{{.Price.Text}}</span>{{end}}{{if .Priced}}{{printf "%.2f" .Rent}}{{else}}?{{end}}{{if .Priced}}<span class="setup">{{if .Setup.Text}}<span class="{{.Setup.Class}}" title="{{.Setup.Title}}">{{.Setup.Text}}</span>{{end}}{{if .Variant.Setup}}+{{printf "%.2f" .Variant.Setup}}{{else}}no setup{{end}}</span>{{end}}</td>
-  <td{{if .Last.Class}} class="{{.Last.Class}}"{{end}}{{if .Last.Title}} title="{{.Last.Title}}"{{end}}>{{.Last.Text}}</td>
-  {{range .DCs}}<td class="dcc">{{if .Text}}<span class="{{.Class}}"{{if .Title}} title="{{.Title}}"{{end}}>{{.Text}}</span>{{end}}</td>{{end}}
+  <td class="cpu d">{{template "cpu" .}}</td>
+  {{if $.Page.Ref}}<td class="num d"><span class="{{.Multi.Class}}" title="{{.Multi.Title}}">{{.Multi.Text}}</span></td><td class="num d"><span class="{{.Single.Class}}" title="{{.Single.Title}}">{{.Single.Text}}</span></td>{{end}}
+  <td class="num d">{{.RAM}} GB</td>
+  <td class="disks d">{{template "disks" .}}</td>
+  <td class="num">{{if .Price.Text}}<span class="{{.Price.Class}}" title="{{.Price.Title}}">{{.Price.Text}}</span>{{end}}{{if .Priced}}{{printf "%.2f" .Rent}}{{else}}?{{end}}{{if .Priced}}<span class="setup">{{if .Setup.Text}}<span class="{{.Setup.Class}}" title="{{.Setup.Title}}">{{.Setup.Text}}</span>{{end}}{{if .Variant.Setup}}+{{printf "%.2f" .Variant.Setup}}{{else}}no{{end}} setup</span>{{end}}</td>
+  <td class="d {{.Last.Class}}"{{if .Last.Title}} title="{{.Last.Title}}"{{end}}>{{.Last.Text}}</td>
+  {{range .DCs}}<td class="dcc d">{{if .Text}}<span class="{{.Class}}"{{if .Title}} title="{{.Title}}"{{end}}>{{.Text}}</span>{{end}}</td>{{end}}
+  <td class="m">{{if .CPUName}}{{.CPUName}}, {{end}}{{.RAM}} GB{{if .Disks}}, {{template "disks" .}}{{end}}{{if and $.Page.Ref .Multi.Text}}<br>Multi <span class="{{.Multi.Class}}">{{.Multi.Text}}</span>{{if .Single.Text}}, single <span class="{{.Single.Class}}">{{.Single.Text}}</span>{{end}}{{end}}<span class="pills">{{range .Offers}}<span class="{{.Class}}"{{if .Title}} title="{{.Title}}"{{end}}>{{.Text}}</span>{{end}}<span><span class="{{.Last.Class}}">{{.Last.Text}}</span>{{if .SoldOut}}, sold out in {{.SoldOut}}{{end}}</span></span></td>
 </tr>
 {{end}}</table>{{end}}

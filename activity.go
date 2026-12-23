@@ -10,8 +10,11 @@ import (
 	"github.com/trick77/ovh-restock/internal/watch"
 )
 
-// maxActivity is how many entries the page's Activity log shows.
-const maxActivity = 40
+// maxActivity is how many entries the page's Activity log has, openActivity how many show before it is unfolded.
+const (
+	maxActivity  = 40
+	openActivity = 10
+)
 
 // activityRow is one line of the Activity log: a server coming in or going out (all its DCs of one poll in one
 // row), a price change, or an event without a matching "in" (a digest, an imported push, a restock nobody saw
@@ -155,7 +158,7 @@ func dcPill(dc string, slow bool) cell {
 	return cell{Text: shortDC(dc), Class: "pill on", Title: dc + ": 1H"}
 }
 
-// spec is a server's short line: "Xeon-E3 1230 v6 · 16 GB · 2×450GB NVME".
+// spec is a server's short line: "Xeon-E3 1230 v6, 16 GB, 2×450GB NVME".
 func spec(v watch.Variant) string {
 	var p []string
 	if v.CPU != "" {
@@ -167,7 +170,7 @@ func spec(v watch.Variant) string {
 	if d := v.DiskText(); d != "" {
 		p = append(p, d)
 	}
-	return strings.Join(p, " · ")
+	return strings.Join(p, ", ")
 }
 
 func firstLine(s string) string {
@@ -175,11 +178,11 @@ func firstLine(s string) string {
 	return l
 }
 
-// deliveryCell is a push's delivery as a pill.
+// deliveryCell is a push's delivery: a pill, unless it went out as it should.
 func deliveryCell(e watch.Event) cell {
 	switch {
 	case e.Delivery == watch.Sent:
-		return cell{Text: e.Delivery, Class: "pill sent"}
+		return cell{Text: e.Delivery, Class: "sent"}
 	case e.Delivery == watch.NoChannel:
 		return cell{Text: e.Delivery, Class: "pill faint", Title: "BACKEND_NOTIFY_URLS has no channel on"}
 	case e.Retry:
