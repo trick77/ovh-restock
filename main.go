@@ -74,7 +74,7 @@ var apiBase = ovh.API
 // the tests swap for a fake.
 var llmCfg = llmwire.Config{}
 
-func llmFromEnv(ctx context.Context, st predict.Store) (*predict.Service, error) {
+func llmFromEnv() (*predict.Service, error) {
 	model := os.Getenv("BACKEND_LLM_MODEL")
 	client, err := predict.FromEnv(model, llmCfg)
 	if err != nil {
@@ -87,9 +87,9 @@ func llmFromEnv(ctx context.Context, st predict.Store) (*predict.Service, error)
 		}
 	}
 	if client == nil {
-		slog.Info("no LLM: predictions, digest and -wish are off", "model", model)
+		slog.Info("no LLM: digest and -wish are off", "model", model)
 	}
-	return predict.New(ctx, predict.Options{Client: client, Model: model, DailyCalls: daily, Store: st, Loc: time.Local})
+	return predict.New(predict.Options{Client: client, Model: model, DailyCalls: daily, Loc: time.Local})
 }
 
 // wishCmd prints the want block for a wish in plain words.
@@ -104,7 +104,7 @@ func wishCmd(ctx context.Context, text string) error {
 	case !errors.Is(err, fs.ErrNotExist):
 		return err
 	}
-	svc, err := llmFromEnv(ctx, nil) // no store: -wish keeps nothing
+	svc, err := llmFromEnv()
 	if err != nil {
 		return err
 	}
@@ -171,7 +171,7 @@ func serve(ctx context.Context, addr string, notifyTest, digestNow bool) error {
 		slog.Warn(noChannel + ": restocks are kept as events on the page, nothing is pushed")
 	}
 
-	svc, err := llmFromEnv(ctx, db)
+	svc, err := llmFromEnv()
 	if err != nil {
 		return err
 	}
@@ -187,9 +187,6 @@ func serve(ctx context.Context, addr string, notifyTest, digestNow bool) error {
 	if channels != nil {
 		// Beside the poll: a channel that hangs holds no restock push back.
 		wg.Go(func() { hello(ctx, urls, db, time.Now()) })
-	}
-	if svc.Configured() {
-		wg.Go(func() { svc.Run(ctx) })
 	}
 	wg.Go(func() {
 		for {
@@ -330,7 +327,7 @@ func (w *watcher) poll(ctx context.Context) {
 		w.digestNow = false
 		next.DigestAt = now
 		w.save(ctx, next)
-		if d := predict.BuildDigest(next, vs, w.cfg, w.predict.All(), now, time.Local); !d.Empty() {
+		if d := predict.BuildDigest(next, vs, w.cfg, now, time.Local); !d.Empty() {
 			dctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 			title, body := w.predict.Words(dctx, d)
 			cancel()
@@ -346,14 +343,6 @@ func (w *watcher) poll(ctx context.Context) {
 	if !w.save(ctx, next) {
 		return
 	}
-	// Predictions: windows rolled forward, and the model asked about variants whose stock changed.
-	var scope []string
-	for _, v := range vs {
-		if w.cfg.InScope(v) {
-			scope = append(scope, v.FQN)
-		}
-	}
-	w.predict.Update(next, scope, now)
 	slog.Info("polled", "variants", len(vs), "wanted_in_stock", len(cur), "new", len(fresh))
 }
 

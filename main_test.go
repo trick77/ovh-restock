@@ -10,10 +10,13 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/trick77/ship/kit/waittest"
+	"github.com/trick77/toolkit/llmwire"
+	"github.com/trick77/toolkit/llmwire/llmwiretest"
 	"github.com/trick77/toolkit/notify"
 
 	"github.com/trick77/ovh-restock/internal/ovh"
@@ -243,6 +246,66 @@ func TestPollWithoutChannel(t *testing.T) {
 	if s := w.state; len(s.Events) != 1 || s.Events[0].Delivery != watch.NoChannel || s.Events[0].Retry ||
 		len(s.Notified) != 1 {
 		t.Errorf("state %+v", s)
+	}
+}
+
+// The model is asked for the digest alone: stock changes cost no call.
+func TestPollAsksModelForDigestOnly(t *testing.T) {
+	srv := llmwiretest.NewServer(t)
+	srv.SetReply(`{"text":"KS-2 was back in stock."}`)
+	before := llmCfg
+	llmCfg = llmwire.Config{Registry: llmwiretest.Registry(), Lookup: srv.Lookup}
+	t.Cleanup(func() { llmCfg = before })
+	t.Setenv("BACKEND_LLM_MODEL", llmwiretest.ChatModel)
+	t.Setenv("BACKEND_LLM_DAILY_CALLS", "")
+
+	w := pollWatcher(t, nil)
+	var err error
+	if w.predict, err = llmFromEnv(); err != nil {
+		t.Fatal(err)
+	}
+	if !w.predict.Configured() {
+		t.Fatal("the fake model isn't configured")
+	}
+	// Last digest in the future: its slot can't come up between two polls, whenever the test runs.
+	w.state.DigestAt = time.Now().Add(time.Hour)
+	var soldOut atomic.Bool
+	up := fakeOVH(t).Config.Handler
+	ovhSrv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if !soldOut.Load() || !strings.HasSuffix(r.URL.Path, "/availabilities") {
+			up.ServeHTTP(rw, r)
+			return
+		}
+		rec := httptest.NewRecorder()
+		up.ServeHTTP(rec, r)
+		_, _ = io.WriteString(rw, strings.ReplaceAll(rec.Body.String(), `"1H-low"`, `"unavailable"`))
+	}))
+	t.Cleanup(ovhSrv.Close)
+	w.client.Base = ovhSrv.URL
+
+	for _, out := range []bool{true, false, true} {
+		soldOut.Store(out)
+		w.poll(t.Context())
+		if w.pollErr != "" {
+			t.Fatal(w.pollErr)
+		}
+	}
+	const ks2 = "24sk202.ram-32g-ecc-2133.softraid-2x450nvme"
+	if c := w.state.ChangesOf(ks2); len(c) != 2 {
+		t.Fatalf("changes %+v, want an arrival and a departure", c)
+	}
+	if n := len(srv.Requests()); n != 0 {
+		t.Errorf("%d model requests for stock changes", n)
+	}
+
+	w.digestNow = true
+	w.poll(t.Context())
+	if e := w.state.Events; len(e) != 2 || e[0].Kind != watch.KindDigest || e[0].Body != "KS-2 was back in stock." {
+		t.Errorf("events %+v", e)
+	}
+	w.poll(t.Context())
+	if n := len(srv.Requests()); n != 1 {
+		t.Errorf("%d model requests, want the digest's alone", n)
 	}
 }
 

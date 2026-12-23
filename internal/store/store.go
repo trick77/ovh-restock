@@ -18,7 +18,6 @@ import (
 	"github.com/trick77/ship/kit/migrate"
 	"github.com/trick77/ship/kit/sqlitex"
 
-	"github.com/trick77/ovh-restock/internal/predict"
 	"github.com/trick77/ovh-restock/internal/watch"
 
 	// registers the "sqlite3" database/sql driver; the SQLite build comes with it.
@@ -76,8 +75,8 @@ func Open(ctx context.Context, dir string) (*Store, error) {
 	return s, nil
 }
 
-// dsn is kit's DSN plus _txlock=immediate (a write transaction takes the lock at BEGIN: the poll and the predictions
-// write from two goroutines) and temp_store in memory: the container's root is read-only.
+// dsn is kit's DSN plus _txlock=immediate (a write transaction takes the lock at BEGIN: the poll and the start's
+// test push marks write from two goroutines) and temp_store in memory: the container's root is read-only.
 func dsn(path string) string {
 	return sqlitex.DSN(path, "_pragma=temp_store(memory)", "_txlock=immediate")
 }
@@ -568,55 +567,6 @@ func saveNotified(ctx context.Context, tx *sql.Tx, prev, next watch.State) error
 			if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO notified (pair) VALUES (?)`, k); err != nil {
 				return err
 			}
-		}
-	}
-	return nil
-}
-
-// Predictions are the kept predictions by fqn.
-func (s *Store) Predictions(ctx context.Context) (map[string]predict.Prediction, error) {
-	out := map[string]predict.Prediction{}
-	err := each(ctx, s.DB, `SELECT fqn, body FROM prediction`, func(r *sql.Rows) error {
-		var fqn, body string
-		if err := r.Scan(&fqn, &body); err != nil {
-			return err
-		}
-		var p predict.Prediction
-		if err := json.Unmarshal([]byte(body), &p); err != nil {
-			return fmt.Errorf("prediction %s: %w", fqn, err)
-		}
-		out[fqn] = p
-		return nil
-	})
-	return out, err
-}
-
-// SavePredictions writes put and deletes del, one transaction.
-func (s *Store) SavePredictions(ctx context.Context, put map[string]predict.Prediction, del []string) error {
-	tx, err := s.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	if err := savePredictions(ctx, tx, put, del); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-func savePredictions(ctx context.Context, tx *sql.Tx, put map[string]predict.Prediction, del []string) error {
-	for _, k := range del {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM prediction WHERE fqn = ?`, k); err != nil {
-			return err
-		}
-	}
-	for k, p := range put {
-		b, err := json.Marshal(p)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO prediction (fqn, body) VALUES (?, ?)`, k, string(b)); err != nil {
-			return err
 		}
 	}
 	return nil

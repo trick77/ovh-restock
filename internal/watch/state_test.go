@@ -107,8 +107,8 @@ func TestObserveRestartIsQuiet(t *testing.T) {
 }
 
 func TestTrackedFrom(t *testing.T) {
-	// Imported from 0.3: in scope then, its first kept span recent. Tracked from Since, or its prediction would
-	// fail the 14-day gate at the upgrade.
+	// Imported from 0.3: in scope then, its first kept span recent. Tracked from Since, or its sold-out time
+	// before would read as no data.
 	s := State{Since: at(0), AllSince: at(1000), Spans: map[string]map[string][]Span{
 		"old": {"gra": {{From: at(900), To: at(901)}}}}}
 	if got := s.TrackedFrom("old"); !got.Equal(at(0)) {

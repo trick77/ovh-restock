@@ -9,8 +9,8 @@ import (
 	"github.com/trick77/ovh-restock/internal/ovh"
 )
 
-// Window is how far back the page's history goes; Keep how far back the state keeps it. Patterns are looked for in
-// Keep: four weeks are only four repeats of a weekly rhythm.
+// Window is how far back the page's history goes; Keep how far back the state keeps it: shortening Keep
+// deletes history for good.
 const (
 	Window = 30 * 24 * time.Hour
 	Keep   = 90 * 24 * time.Hour
@@ -339,7 +339,7 @@ func (s State) ObservePrices(vs []Variant, now time.Time) State {
 
 // TrackedFrom is when fqn's history starts: AllSince (every pair is tracked from there on), or Since for a variant
 // with a span before AllSince: in scope under 0.3, so watched all along (its first kept span may be recent, and
-// counting from there would drop its prediction at the upgrade). Before it, no data: not sold out.
+// counting from there would show its sold-out time before as no data). Before it, no data: not sold out.
 func (s State) TrackedFrom(fqn string) time.Time {
 	for _, sp := range s.Spans[fqn] {
 		if len(sp) > 0 && sp[0].From.Before(s.AllSince) {

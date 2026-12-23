@@ -32,7 +32,7 @@ migrate). Page: `html/template` + one inline script, no framework: SSE live swap
   catalog takes 2×90 s). A span that starts unseen (first poll after a start, gap) logs no "in".
 - Spans for every pair (user: a new wish must not wait weeks; ≤ 0.3 in-scope only). Page/log/digest read
   in-scope: wanted or *just above* (one rule missed narrowly: price ≤ +10 %, RAM one step, disk ≤ 10 %). Before
-  `AllSince`: no data, no gate time. Kept 90 d (shortening deletes history for good). Price chart rejected (user).
+  `AllSince`: no data. Kept 90 d (shortening deletes history for good). Price chart rejected (user).
 - Style: ../trakk's Warm Editorial dark (user). Pills = states/DCs; product code muted mono, no pill; code + cores on
   a cell's 2nd line; cart after the name, only when orderable, none in Activity; app icon on trakk's chip.
   Activity = stock log + pushes + digests, one line each (all user).

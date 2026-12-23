@@ -2,7 +2,7 @@
 
 # Database schema
 
-9 tables; the diagram is at the end. Go types are the `model.go` structs whose rows they hold.
+8 tables; the diagram is at the end. Go types are the `model.go` structs whose rows they hold.
 
 ## event
 
@@ -53,13 +53,6 @@ Checks:
 | --- | --- | --- | --- | --- |
 | `from_at` | INTEGER | no |  | 1 |
 | `to_at` | INTEGER | yes |  |  |
-
-## prediction
-
-| Column | Type | Null | Default | PK |
-| --- | --- | --- | --- | --- |
-| `fqn` | TEXT | no |  | 1 |
-| `body` | TEXT | no |  |  |
 
 ## price
 
@@ -161,10 +154,6 @@ erDiagram
     polled {
         INTEGER from_at PK
         INTEGER to_at
-    }
-    prediction {
-        TEXT fqn PK
-        TEXT body
     }
     price {
         TEXT fqn PK
