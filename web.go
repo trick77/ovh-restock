@@ -18,7 +18,6 @@ import (
 	"github.com/trick77/ship/kit/httpx"
 
 	"github.com/trick77/ovh-restock/internal/ovh"
-	"github.com/trick77/ovh-restock/internal/predict"
 	"github.com/trick77/ovh-restock/internal/watch"
 )
 
@@ -59,7 +58,6 @@ var page = template.Must(template.New("page").Funcs(template.FuncMap{
 	"ago":    ago,
 	"abs":    abs,
 	"code":   code,
-	"sub":    func(a, b int) int { return a - b },
 	"rowsOf": func(rs []row, p *pageData) rowsArg { return rowsArg{Rows: rs, Page: p} },
 }).Parse(pageHTML))
 
@@ -98,7 +96,6 @@ type pageData struct {
 	AllCount    int
 	History     []histVariant
 	HistW       int // the history's x axis, in minutes
-	HistNow     int // where now is on it: 4/5, the CSS puts .nofc there
 	Days        int // 30 or 7 (?days=, remembered in a cookie)
 	Quiet       []string
 	Almost      []almostRow
@@ -116,7 +113,7 @@ type cell struct {
 type tile struct {
 	Label, Value, Unit, Sub, SubClass, Title string
 	Parts                                    []cell // after Sub, each in its own colour
-	Highlight, Predicted                     bool
+	Highlight                                bool
 }
 
 // wantRow is one wish: how many watched variants it takes at all, and how many are in stock. Zero at all is the
@@ -149,14 +146,8 @@ type histVariant struct {
 	Name, Code, Desc string
 	Near             string // the rule it misses, when just above a wish
 	Was              cell
-	Pattern          patternLine
+	Facts            []cell
 	Rows             []histRow
-	NoForecast       bool // no predicted window: the bar's future is hatched, without text (user)
-}
-
-type patternLine struct {
-	None, Tendency          bool
-	Text, Next, Hits, Title string
 }
 
 // almostRow is a server new this week that is just above a wish.
@@ -225,7 +216,6 @@ func (w *watcher) page(rw http.ResponseWriter, r *http.Request) {
 	}
 	w.mu.Unlock()
 	d.Days = histDays(rw, r)
-	preds := w.predict.All()
 	for _, dc := range d.Datacenters {
 		d.DCLabels = append(d.DCLabels, cell{Text: shortDC(dc), Title: dc})
 	}
@@ -286,13 +276,12 @@ func (w *watcher) page(rw http.ResponseWriter, r *http.Request) {
 		d.Wants = append(d.Wants, wr)
 	}
 	window := time.Duration(d.Days) * 24 * time.Hour
-	d.History, d.Quiet, d.Axis, d.HistW = history(scope, near, preds, state, now, window)
-	d.HistNow = int(window / time.Minute)
+	d.History, d.Quiet, d.Axis, d.HistW = history(scope, near, state, now, window)
 	d.Almost = d.almost(scope, near, state, now)
 	changes := state.Changes(inScope(scope))
 	d.Activity = activity(scope, changes, w.cfg, state, now)
 	d.Prices, d.MorePrices = priceChanges(vs, w.cfg, state, d.ShowAll)
-	d.Tiles = tiles(d, wanted, scope, changes, preds, state, now)
+	d.Tiles = tiles(d, wanted, changes, state, now)
 
 	d.Title = "OVH restock"
 	if n := len(d.Wanted); n > 0 {
@@ -441,59 +430,26 @@ func dcCell(a string) cell {
 	return cell{Text: a, Class: "pill"}
 }
 
-// history is a block per in-scope variant (wanted or just above a wish) with stock in the window or a known
-// pattern, a bar per DC it is listed in; the bar runs a quarter of the window past now, for predicted windows.
-// near is the rule each just-above variant misses, by FQN.
-func history(scope []watch.Variant, near map[string]string, preds map[string]predict.Prediction, s watch.State,
+// history is a block per in-scope variant (wanted or just above a wish) with stock in the window, a bar per DC it is
+// listed in; the servers without go to quiet. near is the rule each just-above variant misses, by FQN.
+func history(scope []watch.Variant, near map[string]string, s watch.State,
 	now time.Time, window time.Duration) (hv []histVariant, quiet, axis []string, width int) {
 	start := now.Add(-window)
-	end := now.Add(window / 4)
 	mins := func(t time.Time) int { return int(t.Sub(start) / time.Minute) }
-	total, past := mins(end), mins(now)
+	total := mins(now)
 	minW := total / 1200 // about a pixel on a wide screen: a single poll must show
 	clip := func(from, to time.Time, class, title string) (rect, bool) {
-		x0, x1 := max(mins(from), 0), min(mins(to), past)
-		if x1 < 0 || x0 > past {
+		if to.Before(start) || from.After(now) {
 			return rect{}, false
 		}
-		return rect{X: x0, W: max(x1-x0, minW), Class: class, Title: title}, true
+		// Room for minW at the right edge: stock that came in at the last poll would lie outside the bar.
+		x0 := min(max(mins(from), 0), total-minW)
+		return rect{X: x0, W: max(min(mins(to), total)-x0, minW), Class: class, Title: title}, true
 	}
 	var active []histVariant
 	for _, v := range scope {
-		h := histVariant{Name: v.Label(), Code: code(v.Name, v.PlanCode), Desc: desc(v), Near: near[v.FQN]}
-		p, hasP := preds[v.FQN]
-		td, hasT := predict.TimeOfDay(predict.Of(s, v.FQN, now), time.Local)
-		h.Pattern = patternCell(p, hasP, td, hasT, now)
-		var future []rect
-		if nw := p.Upcoming(now, time.Local); hasP && p.Pattern && !nw.From.IsZero() {
-			x0, x1 := max(mins(nw.From), past), min(mins(nw.To), total)
-			if x1 > x0 {
-				future = append(future, rect{X: x0, W: max(x1-x0, minW), Class: "h-next",
-					Title: "predicted " + abs(nw.From) + " – " + nw.To.Local().Format("15:04")})
-			}
-		}
-		// A tendency marks its time of day on every coming day, weaker than a predicted window: it names no date.
-		if hasT && (!hasP || !p.Pattern) {
-			title := "tends to come " + clockSpan(td.From, td.To)
-			lt := now.Local()
-			for d := -1; ; d++ {
-				// Wall-clock times: a DST day is 23 or 25 hours long.
-				from := time.Date(lt.Year(), lt.Month(), lt.Day()+d, td.From/60, td.From%60, 0, 0, time.Local)
-				if mins(from) >= total {
-					break
-				}
-				end := lt.Day() + d
-				if td.To < td.From {
-					end++
-				}
-				to := time.Date(lt.Year(), lt.Month(), end, td.To/60, td.To%60, 0, 0, time.Local)
-				if x0, x1 := max(mins(from), past), min(mins(to), total); x1 > x0 {
-					future = append(future, rect{X: x0, W: max(x1-x0, minW), Class: "h-tod", Title: title})
-				}
-			}
-		}
-		// From the prediction, not the drawn window: a next window past the bar's end (7-day view) is still one.
-		h.NoForecast = (!hasP || !p.Pattern) && !hasT
+		h := histVariant{Name: v.Label(), Code: code(v.Name, v.PlanCode), Desc: desc(v), Near: near[v.FQN],
+			Facts: stockFacts(s.Spans[v.FQN], s.PolledAt, now, window)}
 		if ps := s.Prices[v.FQN]; len(ps) >= 2 && watch.RentChanged(ps[len(ps)-1].Rent, ps[len(ps)-2].Rent) {
 			h.Was = cell{Text: "was " + money(ps[len(ps)-2].Rent) + " until " + ps[len(ps)-1].At.Local().Format("02.01."),
 				Class: "was"}
@@ -532,61 +488,83 @@ func history(scope []watch.Variant, near map[string]string, preds map[string]pre
 					stocked = true
 				}
 			}
-			hr.Rects = append(slices.Clip(hr.Rects), future...)
 			h.Rows = append(h.Rows, hr)
 		}
-		if stocked || (hasP && p.Pattern) || hasT {
+		if stocked {
 			active = append(active, h)
 		} else if !slices.Contains(quiet, h.Name) {
 			quiet = append(quiet, h.Name)
 		}
 	}
-	// Six labels, evenly spread: the window in quarters, then the quarter past now the predictions get.
-	for i := range 6 {
+	for i := range 5 { // the window in quarters
 		axis = append(axis, start.Add(window*time.Duration(i)/4).Local().Format("02.01."))
 	}
 	return active, quiet, axis, total
 }
 
-// patternCell is the line under a history block's name: the pattern, the next window and the hits so far; else the
-// time of day restocks tend to come at; "none found" after a call without either; nothing below the gate.
-func patternCell(p predict.Prediction, ok bool, td predict.Tendency, tok bool, now time.Time) patternLine {
-	switch {
-	case (!ok || !p.Pattern) && tok:
-		return patternLine{Tendency: true, Text: "tends to come " + clockSpan(td.From, td.To),
-			Hits:  fmt.Sprintf("%d of %d restocks", td.Hits, td.N),
-			Title: fmt.Sprintf("random restock times would bunch this much %.0f %% of the time", td.Chance*100)}
-	case !ok:
-		return patternLine{}
-	case !p.Pattern:
-		// "so far": the gate lets a call through after 14 days, not 90.
-		return patternLine{None: true, Text: "none found so far", Title: "asked " + abs(p.Asked)}
-	}
-	l := patternLine{Text: p.Summary, Title: "asked " + abs(p.Asked) + " (" + p.Model + ")"}
-	if nw := p.Upcoming(now, time.Local); !nw.From.IsZero() {
-		l.Next = "next likely " + when(nw, now)
-	}
-	if p.Tries > 0 {
-		l.Hits = fmt.Sprintf("%d of %d windows hit", p.Hits, p.Tries)
-	}
-	return l
+// stockWindow is a stretch a variant was in stock without a break, in any DC.
+type stockWindow struct {
+	from, end time.Time // end: the poll that found it gone, as in Activity; where nobody saw that, the last one in stock
+	last      time.Time // the last poll in stock, where the bar's segment ends
+	open      bool
 }
 
-// clockSpan is "17:00–21:00" from minutes after midnight.
-func clockSpan(from, to int) string {
-	return fmt.Sprintf("%02d:%02d–%02d:%02d", from/60, from%60, to/60, to%60)
+// stockWindows merges one variant's spans, oldest first. From the spans, not the stock log: that has no "in" for
+// stock that came unseen, and the bar draws it. polled is the last poll: a span that reaches it is still running.
+func stockWindows(byDC map[string][]watch.Span, polled time.Time) []stockWindow {
+	var spans []watch.Span
+	for _, sp := range byDC {
+		spans = append(spans, sp...)
+	}
+	slices.SortFunc(spans, func(a, b watch.Span) int { return a.From.Compare(b.From) })
+	var out []stockWindow
+	for _, sp := range spans {
+		w := stockWindow{from: sp.From, end: watch.Later(sp.To, sp.Gone), last: sp.To,
+			open: sp.Gone.IsZero() && !sp.To.Before(polled)}
+		if n := len(out); n > 0 && !w.from.After(out[n-1].end) {
+			p := &out[n-1]
+			p.end, p.last, p.open = watch.Later(p.end, w.end), watch.Later(p.last, w.last), p.open || w.open
+			continue
+		}
+		out = append(out, w)
+	}
+	return out
 }
 
-// when is a window for people: "Thu 28.11. 05:30–07:00", "now until 07:00", or for a long one "Sat 30.11. – Mon 02.12.".
-func when(w predict.Window, now time.Time) string {
-	from, to := w.From.Local(), w.To.Local()
-	switch {
-	case !from.After(now):
-		return "now until " + to.Format("15:04")
-	case to.Sub(from) > 24*time.Hour:
-		return from.Format("Mon 02.01.") + " – " + to.Format("Mon 02.01.")
+// stockFacts is the line under a history block's name: how often it was in stock in the window, for how long, and
+// when last. It counts what the bar shows, a restock that began before it included, with its full stay.
+func stockFacts(byDC map[string][]watch.Span, polled, now time.Time, window time.Duration) []cell {
+	ws := slices.DeleteFunc(stockWindows(byDC, polled), func(w stockWindow) bool {
+		return w.last.Before(now.Add(-window)) || w.from.After(now)
+	})
+	if len(ws) == 0 {
+		return nil
 	}
-	return from.Format("Mon 02.01. 15:04") + "–" + to.Format("15:04")
+	noun := "restocks"
+	if len(ws) == 1 {
+		noun = "restock"
+	}
+	facts := []cell{{Text: fmt.Sprintf("%d %s in %d days", len(ws), noun, int(window/(24*time.Hour)))}}
+	var stays []time.Duration
+	for _, w := range ws {
+		if !w.open {
+			stays = append(stays, w.end.Sub(w.from))
+		}
+	}
+	slices.Sort(stays)
+	switch n := len(stays); n {
+	case 0:
+	case 1:
+		facts = append(facts, cell{Text: "stayed " + compact(stays[0])})
+	default:
+		facts = append(facts, cell{Text: "stays " + compact(stays[n/2]) + " (median)",
+			Title: compact(stays[0]) + "–" + compact(stays[n-1])})
+	}
+	last := ws[len(ws)-1]
+	if last.open {
+		return append(facts, cell{Text: "in stock now"})
+	}
+	return append(facts, cell{Text: "last " + compact(now.Sub(last.end)) + " ago", Title: abs(last.end)})
 }
 
 func desc(v watch.Variant) string {
@@ -675,8 +653,7 @@ func moved(cur, prev float64) cell {
 }
 
 // changes is scope's whole stock log: the page's Activity is cut, the median needs all of it.
-func tiles(d pageData, wanted, scope []watch.Variant, changes []watch.Change, preds map[string]predict.Prediction,
-	s watch.State, now time.Time) []tile {
+func tiles(d pageData, wanted []watch.Variant, changes []watch.Change, s watch.State, now time.Time) []tile {
 	inStock := tile{Label: "Wanted in stock", Value: strconv.Itoa(len(d.Wanted)), Highlight: len(d.Wanted) > 0}
 	var where []string
 	for _, r := range d.Wanted {
@@ -737,36 +714,6 @@ func tiles(d pageData, wanted, scope []watch.Variant, changes []watch.Change, pr
 	default:
 		if !s.Since.IsZero() {
 			streak.Sub = "tracking since " + s.Since.Local().Format("02.01.2006")
-		}
-	}
-
-	// A known pattern's coming window takes the third tile: it says more than when stock was last seen.
-	var next predict.Window
-	var nextName string
-	var nextP predict.Prediction
-	for _, v := range scope {
-		p, ok := preds[v.FQN]
-		if !ok || !p.Pattern {
-			continue
-		}
-		if nw := p.Upcoming(now, time.Local); !nw.From.IsZero() && (next.From.IsZero() || nw.From.Before(next.From)) {
-			next, nextName, nextP = nw, v.Label(), p
-		}
-	}
-	if !next.From.IsZero() {
-		streak = tile{Label: "Next likely", Predicted: true, Title: abs(next.From) + " – " + abs(next.To)}
-		lf, lt := next.From.Local(), next.To.Local()
-		switch {
-		case !lf.After(now):
-			streak.Value, streak.Unit = "now", "until "+lt.Format("Mon 15:04")
-		case lt.Sub(lf) > 24*time.Hour: // an interval's window spans days
-			streak.Value, streak.Unit = lf.Format("Mon"), "– "+lt.Format("Mon")
-		default:
-			streak.Value, streak.Unit = lf.Format("Mon"), lf.Format("15:04")+"–"+lt.Format("15:04")
-		}
-		streak.Sub = nextName
-		if nextP.Tries > 0 {
-			streak.Sub += fmt.Sprintf(" · %d of %d windows hit", nextP.Hits, nextP.Tries)
 		}
 	}
 

@@ -1,9 +1,8 @@
 package main
 
 import (
-	"context"
-	"maps"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -11,7 +10,6 @@ import (
 	"github.com/trick77/toolkit/notify"
 
 	"github.com/trick77/ovh-restock/internal/ovh"
-	"github.com/trick77/ovh-restock/internal/predict"
 	"github.com/trick77/ovh-restock/internal/watch"
 )
 
@@ -80,33 +78,11 @@ func TestPage(t *testing.T) {
 		t.Error("?all=1 lacks the sold-out variant")
 	}
 
-	svc, err := predict.New(t.Context(), predict.Options{Store: predStore{ks2.FQN: {Pattern: true, Kind: predict.Weekly,
-		Summary: "back Tue and Thu around 06:00", Next: predict.Window{From: now.Add(20 * time.Hour), To: now.Add(21 * time.Hour)},
-		Hits: 2, Tries: 3, Asked: now, Model: "m"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	w.predict = svc
-	if body := get("/"); !strings.Contains(body, "back Tue and Thu around 06:00") || !strings.Contains(body, "2 of 3 windows hit") {
-		t.Error("/ lacks the prediction")
-	}
-
 	rec := httptest.NewRecorder()
 	w.routes().ServeHTTP(rec, httptest.NewRequest("GET", "/icon.svg", nil))
 	if rec.Code != 200 || !strings.Contains(rec.Header().Get("Cache-Control"), "immutable") {
 		t.Errorf("icon: %d %q", rec.Code, rec.Header())
 	}
-}
-
-// predStore is a predict.Store that only loads.
-type predStore map[string]predict.Prediction
-
-func (p predStore) Predictions(context.Context) (map[string]predict.Prediction, error) {
-	return maps.Clone(p), nil
-}
-
-func (predStore) SavePredictions(context.Context, map[string]predict.Prediction, []string) error {
-	return nil
 }
 
 // Just above a wish and in stock: under the wanted ones, with what it misses; not counted. Sold out: absent.
@@ -155,28 +131,106 @@ func TestCompact(t *testing.T) {
 	}
 }
 
-func TestPatternCellTendency(t *testing.T) {
-	now := time.Now()
-	td := predict.Tendency{From: 17 * 60, To: 21 * 60, Hits: 7, N: 15, Chance: 0.205}
-	got := patternCell(predict.Prediction{}, true, td, true, now)
-	if !got.Tendency || got.Text != "tends to come 17:00–21:00" || got.Hits != "7 of 15 restocks" ||
-		!strings.Contains(got.Title, "20 %") {
-		t.Fatalf("tendency instead of none: %+v", got)
+func TestStockFacts(t *testing.T) {
+	const day = 24 * time.Hour
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	// in is stock from ago before now for stay, seen gone.
+	in := func(ago, stay time.Duration) watch.Span {
+		from := now.Add(-ago)
+		return watch.Span{From: from, To: from.Add(stay - 2*time.Minute), Gone: from.Add(stay)}
 	}
-	if got := patternCell(predict.Prediction{}, false, td, true, now); !got.Tendency {
-		t.Fatalf("tendency below the LLM gate: %+v", got)
-	}
-	llm := predict.Prediction{Pattern: true, Kind: predict.Weekly, Summary: "back Tue around 06:00"}
-	if got := patternCell(llm, true, td, true, now); got.Tendency || got.Text != llm.Summary {
-		t.Fatalf("LLM pattern must win: %+v", got)
-	}
-	if got := patternCell(predict.Prediction{}, true, predict.Tendency{}, false, now); !got.None {
-		t.Fatalf("none: %+v", got)
+	running := func(ago time.Duration) watch.Span { return watch.Span{From: now.Add(-ago), To: now} }
+	unseen := in(2*day, 10*time.Minute) // in stock at the first poll after a start: no "in" in the log
+	unseen.Quiet = true
+	cut := watch.Span{From: now.Add(-2 * day), To: now.Add(-2*day + time.Hour)} // a pause ended it
+	slow := watch.Span{From: now.Add(-time.Hour), To: now, Slow: true}
+	several := map[string][]watch.Span{"gra": {in(20*day, 5*time.Minute), in(6*day, 21*time.Minute), in(time.Hour, 42*time.Minute)}}
+
+	for _, tc := range []struct {
+		name  string
+		spans map[string][]watch.Span
+		days  int
+		want  []cell
+	}{
+		{"30 days", several, 30, []cell{{Text: "3 restocks in 30 days"}, {Text: "stays 21m (median)", Title: "5m–42m"},
+			{Text: "last 18m ago", Title: abs(now.Add(-18 * time.Minute))}}},
+		{"7 days", several, 7, []cell{{Text: "2 restocks in 7 days"}, {Text: "stays 42m (median)", Title: "21m–42m"},
+			{Text: "last 18m ago", Title: abs(now.Add(-18 * time.Minute))}}},
+		{"one", map[string][]watch.Span{"gra": {in(day, 21*time.Minute)}}, 30, []cell{{Text: "1 restock in 30 days"},
+			{Text: "stayed 21m"}, {Text: "last 23h ago", Title: abs(now.Add(-day + 21*time.Minute))}}},
+		{"running", map[string][]watch.Span{"gra": {running(time.Hour)}}, 30,
+			[]cell{{Text: "1 restock in 30 days"}, {Text: "in stock now"}}},
+		{"running after a closed one", map[string][]watch.Span{"gra": {in(day, 21*time.Minute), running(time.Hour)}}, 30,
+			[]cell{{Text: "2 restocks in 30 days"}, {Text: "stayed 21m"}, {Text: "in stock now"}}},
+		{"began before the view", map[string][]watch.Span{"gra": {in(9*day, 4*day)}}, 7, []cell{{Text: "1 restock in 7 days"},
+			{Text: "stayed 4d"}, {Text: "last 5d ago", Title: abs(now.Add(-5 * day))}}},
+		{"two DCs at once", map[string][]watch.Span{"gra": {in(day, 20*time.Minute)}, "rbx": {in(day-5*time.Minute, 25*time.Minute)}},
+			30, []cell{{Text: "1 restock in 30 days"}, {Text: "stayed 30m"}, {Text: "last 23h ago", Title: abs(now.Add(-day + 30*time.Minute))}}},
+		{"gone in one DC, running in the other", map[string][]watch.Span{"gra": {in(time.Hour, 20*time.Minute)}, "rbx": {running(time.Hour)}},
+			30, []cell{{Text: "1 restock in 30 days"}, {Text: "in stock now"}}},
+		{"1H to 72H", map[string][]watch.Span{"gra": {{From: now.Add(-2 * time.Hour), To: now.Add(-time.Hour)}, slow}},
+			30, []cell{{Text: "1 restock in 30 days"}, {Text: "in stock now"}}},
+		{"came in unseen", map[string][]watch.Span{"gra": {unseen}}, 30, []cell{{Text: "1 restock in 30 days"},
+			{Text: "stayed 10m"}, {Text: "last 47h ago", Title: abs(now.Add(-2*day + 10*time.Minute))}}},
+		{"went unseen", map[string][]watch.Span{"gra": {cut}}, 30, []cell{{Text: "1 restock in 30 days"},
+			{Text: "stayed 1h"}, {Text: "last 47h ago", Title: abs(now.Add(-2*day + time.Hour))}}},
+		{"none in the view", map[string][]watch.Span{"gra": {in(9*day, time.Hour)}}, 7, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := stockFacts(tc.spans, now, now, time.Duration(tc.days)*24*time.Hour); !slices.Equal(got, tc.want) {
+				t.Errorf("got  %+v\nwant %+v", got, tc.want)
+			}
+		})
 	}
 }
 
-// tendencyWatcher is KS-4 with 17 days of the evening-leaning arrivals the live page showed in 2026-12.
-func tendencyWatcher(now time.Time) *watcher {
+// The bar ends at now, and stock that came in at the last poll still shows at its edge. Sold out all along: quiet.
+func TestHistory(t *testing.T) {
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	ks := func(name string) watch.Variant {
+		return watch.Variant{FQN: name, Name: name, PlanCode: name, Stock: map[string]string{"gra": "unavailable"}}
+	}
+	s := watch.State{Since: now.AddDate(0, 0, -60), AllSince: now.AddDate(0, 0, -60), PolledAt: now,
+		Polled: []watch.Span{{From: now.AddDate(0, 0, -60), To: now}},
+		Spans: map[string]map[string][]watch.Span{
+			"KS-NOW": {"gra": {{From: now, To: now}}},
+			"KS-OLD": {"gra": {{From: now.AddDate(0, 0, -20), To: now.AddDate(0, 0, -19), Gone: now.AddDate(0, 0, -19)}}},
+		}}
+	scope := []watch.Variant{ks("KS-NOW"), ks("KS-OLD"), ks("KS-NEVER")}
+	for _, tc := range []struct {
+		days          int
+		active, quiet []string
+	}{
+		{30, []string{"KS-NOW", "KS-OLD"}, []string{"KS-NEVER"}},
+		{7, []string{"KS-NOW"}, []string{"KS-OLD", "KS-NEVER"}},
+	} {
+		hv, quiet, axis, width := history(scope, nil, s, now, time.Duration(tc.days)*24*time.Hour)
+		var active []string
+		for _, h := range hv {
+			active = append(active, h.Name)
+			if len(h.Facts) == 0 {
+				t.Errorf("%d days: %s has no facts", tc.days, h.Name)
+			}
+			for _, r := range h.Rows[0].Rects {
+				if r.X < 0 || r.W < 1 || r.X+r.W > width {
+					t.Errorf("%d days: %s: %+v outside the bar (%d)", tc.days, h.Name, r, width)
+				}
+			}
+		}
+		if !slices.Equal(active, tc.active) || !slices.Equal(quiet, tc.quiet) {
+			t.Errorf("%d days: active %v, quiet %v", tc.days, active, quiet)
+		}
+		if width != tc.days*24*60 {
+			t.Errorf("%d days: width %d", tc.days, width)
+		}
+		if len(axis) != 5 || axis[0] != now.AddDate(0, 0, -tc.days).Local().Format("02.01.") || axis[4] != now.Local().Format("02.01.") {
+			t.Errorf("%d days: axis %v", tc.days, axis)
+		}
+	}
+}
+
+// eveningWatcher is KS-4 with 17 days of the evening-leaning arrivals the live page showed in 2026-12.
+func eveningWatcher(now time.Time) *watcher {
 	ks4 := watch.Variant{FQN: "24sk40-v1.x", PlanCode: "24sk40-v1", Name: "KS-4", CPU: "Intel Xeon-E3 1230 v6", RAM: 16,
 		Disks: []ovh.Disk{{Count: 2, SizeGB: 450, Kind: "nvme"}}, Rent: 16.99, Priced: true}
 	day0 := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local).AddDate(0, 0, -18)
@@ -203,15 +257,30 @@ func tendencyWatcher(now time.Time) *watcher {
 	return &watcher{cfg: cfg, variants: []watch.Variant{ks4}, polledAt: now, catalogAt: now, state: s}
 }
 
-func TestPageTendency(t *testing.T) {
-	w := tendencyWatcher(time.Now())
+// The history counts what was, it names no coming restock.
+func TestPageHistory(t *testing.T) {
+	w := eveningWatcher(time.Now())
+	never := w.variants[0]
+	never.FQN, never.Name = "never", "KS-NEVER"
+	w.variants = append(w.variants, never)
 	rec := httptest.NewRecorder()
 	w.routes().ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
-	if body := rec.Body.String(); !strings.Contains(body, "tends to come 17:00–21:00") ||
-		!strings.Contains(body, "7 of 15 restocks") {
-		t.Error("/ lacks KS-4's evening tendency")
-	} else if n := strings.Count(body, `class="h-tod"`); n < 7 || n > 8 || strings.Contains(body, `class="nofc"`) {
-		// 30-day view: the bar runs 7.5 days past now, one evening window each.
-		t.Errorf("%d tendency windows on the bar, nofc %v", n, strings.Contains(body, `class="nofc"`))
+	body := rec.Body.String()
+	_, hist, _ := strings.Cut(body, "<h2>History</h2>")
+	hist, _, _ = strings.Cut(hist, "</section>")
+	for _, want := range []string{"<span>18 restocks in 30 days</span>", `<span title="15m–15m">stays 15m (median)</span>`,
+		`viewBox="0 0 43200 1"`, "1 more servers without stock in 30 days: KS-NEVER"} {
+		if !strings.Contains(hist, want) {
+			t.Errorf("history lacks %q", want)
+		}
+	}
+	if n := strings.Count(hist, `class="hv"`); n != 1 {
+		t.Errorf("%d blocks, want KS-4's only", n)
+	}
+	for _, bad := range []string{"Pattern", "Tendency", "none found so far", "tends to come", "Next likely", "Predicted window",
+		"h-next", "h-tod", "nofc", "h-future"} {
+		if strings.Contains(body, bad) {
+			t.Errorf("/ has %q", bad)
+		}
 	}
 }
