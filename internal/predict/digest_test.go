@@ -3,7 +3,7 @@ package predict
 import (
 	"context"
 	"encoding/json"
-	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -29,9 +29,9 @@ func TestDigestDue(t *testing.T) {
 	}
 }
 
+// digestFixture is a server in stock twice in the week before nowT, and once before that.
 func digestFixture() (watch.State, []watch.Variant, watch.Config) {
-	r := rand.New(rand.NewPCG(1, 1))
-	st := synth(weekly(r, []time.Weekday{time.Tuesday, time.Thursday}, 6, 20*time.Minute), 30*time.Minute)
+	st := synth(30*time.Minute, nowT.AddDate(0, 0, -8), nowT.AddDate(0, 0, -6), nowT.AddDate(0, 0, -1))
 	v := watch.Variant{FQN: fqn, Name: "KS-2", RAM: 32, Disks: []ovh.Disk{{Count: 2, SizeGB: 450, Kind: "nvme"}},
 		Rent: 18.99, Priced: true, Stock: map[string]string{"gra": "unavailable"}}
 	st.Prices = map[string][]watch.Price{fqn: {{At: nowT.AddDate(0, 0, -20), Rent: 20.99}, {At: nowT.AddDate(0, 0, -2), Rent: 18.99}}}
@@ -49,6 +49,39 @@ func TestBuildDigest(t *testing.T) {
 	}
 	if !BuildDigest(watch.State{}, nil, c, nowT, zurich).Empty() {
 		t.Error("empty week not empty")
+	}
+}
+
+func TestDigestWindows(t *testing.T) {
+	ago := func(d time.Duration) time.Time { return nowT.Add(-d).UTC() }
+	const h = time.Hour
+	_, vs, c := digestFixture()
+	for _, tc := range []struct {
+		name   string
+		polled []watch.Span
+		spans  map[string][]watch.Span
+		stays  string
+		dcs    []string
+	}{
+		{"two DCs overlapping", []watch.Span{{From: ago(90 * h), To: nowT}}, map[string][]watch.Span{
+			"rbx": {{From: ago(50 * h), To: ago(48 * h), Gone: ago(47 * h)}},
+			"gra": {{From: ago(48 * h), To: ago(46 * h), Gone: ago(45 * h)}}}, "5h–5h", []string{"gra", "rbx"}},
+		{"across a polling pause", []watch.Span{{From: ago(90 * h), To: ago(40 * h)}, {From: ago(30 * h), To: nowT}},
+			map[string][]watch.Span{"gra": {{From: ago(50 * h), To: ago(40 * h)},
+				{From: ago(30 * h), To: ago(21 * h), Gone: ago(20 * h), Quiet: true}}}, "30h–30h", []string{"gra"}},
+		{"in stock since before the week", []watch.Span{{From: ago(400 * h), To: nowT}},
+			map[string][]watch.Span{"gra": {{From: ago(300 * h), To: nowT}}}, "", []string{"gra"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := watch.State{PolledAt: nowT, Polled: tc.polled, Spans: map[string]map[string][]watch.Span{fqn: tc.spans}}
+			d := BuildDigest(st, vs, c, nowT, zurich)
+			if len(d.Servers) != 1 {
+				t.Fatalf("servers %+v", d.Servers)
+			}
+			if s := d.Servers[0]; s.Windows != 1 || s.Stays != tc.stays || !slices.Equal(s.DCs, tc.dcs) {
+				t.Errorf("got %+v, want 1 window, %q in %v", s, tc.stays, tc.dcs)
+			}
+		})
 	}
 }
 

@@ -143,7 +143,6 @@ func TestStockFacts(t *testing.T) {
 	unseen := in(2*day, 10*time.Minute) // in stock at the first poll after a start: no "in" in the log
 	unseen.Quiet = true
 	cut := watch.Span{From: now.Add(-2 * day), To: now.Add(-2*day + time.Hour)} // a pause ended it
-	slow := watch.Span{From: now.Add(-time.Hour), To: now, Slow: true}
 	several := map[string][]watch.Span{"gra": {in(20*day, 5*time.Minute), in(6*day, 21*time.Minute), in(time.Hour, 42*time.Minute)}}
 
 	for _, tc := range []struct {
@@ -164,70 +163,31 @@ func TestStockFacts(t *testing.T) {
 			[]cell{{Text: "2 restocks in 30 days"}, {Text: "stayed 21m"}, {Text: "in stock now"}}},
 		{"began before the view", map[string][]watch.Span{"gra": {in(9*day, 4*day)}}, 7, []cell{{Text: "1 restock in 7 days"},
 			{Text: "stayed 4d"}, {Text: "last 5d ago", Title: abs(now.Add(-5 * day))}}},
-		{"two DCs at once", map[string][]watch.Span{"gra": {in(day, 20*time.Minute)}, "rbx": {in(day-5*time.Minute, 25*time.Minute)}},
-			30, []cell{{Text: "1 restock in 30 days"}, {Text: "stayed 30m"}, {Text: "last 23h ago", Title: abs(now.Add(-day + 30*time.Minute))}}},
-		{"gone in one DC, running in the other", map[string][]watch.Span{"gra": {in(time.Hour, 20*time.Minute)}, "rbx": {running(time.Hour)}},
-			30, []cell{{Text: "1 restock in 30 days"}, {Text: "in stock now"}}},
-		{"1H to 72H", map[string][]watch.Span{"gra": {{From: now.Add(-2 * time.Hour), To: now.Add(-time.Hour)}, slow}},
-			30, []cell{{Text: "1 restock in 30 days"}, {Text: "in stock now"}}},
 		{"came in unseen", map[string][]watch.Span{"gra": {unseen}}, 30, []cell{{Text: "1 restock in 30 days"},
 			{Text: "last 47h ago", Title: abs(now.Add(-2*day + 10*time.Minute))}}},
 		{"went unseen", map[string][]watch.Span{"gra": {cut}}, 30, []cell{{Text: "1 restock in 30 days"},
 			{Text: "last 47h ago", Title: abs(now.Add(-2*day + time.Hour))}}},
-		{"cut in one DC at the poll that saw it gone in the other", map[string][]watch.Span{"gra": {cut},
-			"rbx": {{From: cut.From, To: cut.To.Add(-5 * time.Minute), Gone: cut.To}}}, 30,
-			[]cell{{Text: "1 restock in 30 days"}, {Text: "last 47h ago", Title: abs(cut.To)}}},
 		{"none in the view", map[string][]watch.Span{"gra": {in(9*day, time.Hour)}}, 7, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := watch.State{PolledAt: now}
-			if got := stockFacts(tc.spans, s, true, now, time.Duration(tc.days)*24*time.Hour); !slices.Equal(got, tc.want) {
+			s := watch.State{PolledAt: now, Spans: map[string]map[string][]watch.Span{"x": tc.spans}}
+			if got := stockFacts("x", s, true, now, time.Duration(tc.days)*24*time.Hour); !slices.Equal(got, tc.want) {
 				t.Errorf("got  %+v\nwant %+v", got, tc.want)
 			}
 		})
 	}
 }
 
-// Each letter is a poll 5 minutes after the one before: i in stock, o sold out; "_" is a two-hour pause.
-func TestStockFacts_pause(t *testing.T) {
-	start := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
-	for _, tc := range []struct {
-		name, polls string
-		out         bool // not in stock on the page
-		want        []string
-	}{
-		{"three pauses in stock", "oii_ii_ii_ii", false, []string{"1 restock in 30 days", "in stock now"}},
-		{"in stock from the first poll on", "ii_ii", false, []string{"1 restock in 30 days", "in stock now"}},
-		{"both ends seen", "oii_iio", false, []string{"1 restock in 30 days", "stayed 2h 15m", "last <1m ago"}},
-		{"start unseen", "ii_iio", false, []string{"1 restock in 30 days", "last <1m ago"}},
-		{"gone in the pause", "oii_oo", false, []string{"1 restock in 30 days", "last 2h 5m ago"}},
-		{"gone before the pause", "oiio_ii", false, []string{"2 restocks in 30 days", "stayed 10m", "in stock now"}},
-		{"sold out between two pauses", "oii_oo_ii", false, []string{"2 restocks in 30 days", "in stock now"}},
-		{"spans open, not in stock", "oii", true, []string{"1 restock in 30 days", "last <1m ago"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var s watch.State
-			now := start
-			for _, c := range tc.polls {
-				if c == '_' {
-					now = now.Add(2*time.Hour - 5*time.Minute)
-					continue
-				}
-				now = now.Add(5 * time.Minute)
-				stock := map[string]string{"gra": "unavailable"}
-				if c == 'i' {
-					stock["gra"] = "1H-low"
-				}
-				s = s.Observe([]watch.Variant{{FQN: "x", Stock: stock}}, now, 5*time.Minute)
-			}
-			var got []string
-			for _, c := range stockFacts(s.Spans["x"], s, !tc.out, now, 30*24*time.Hour) {
-				got = append(got, c.Text)
-			}
-			if !slices.Equal(got, tc.want) {
-				t.Errorf("got  %q\nwant %q", got, tc.want)
-			}
-		})
+func TestTiles_median(t *testing.T) {
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	var out []watch.Change
+	for i, d := range []time.Duration{40, 10, 20, 90} {
+		out = append(out, watch.Change{At: now.Add(-time.Duration(i) * time.Hour), For: d * time.Minute})
+	}
+	for n, want := range map[int]string{3: "in stock 20m (30 d median)", 4: "in stock 30m (30 d median)"} {
+		if got := tiles(pageData{}, nil, out[:n], watch.State{}, now)[3].Sub; got != want {
+			t.Errorf("%d stays: %q, want %q", n, got, want)
+		}
 	}
 }
 

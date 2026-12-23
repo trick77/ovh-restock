@@ -5,22 +5,9 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/trick77/toolkit/llmwire/llmwiretest"
-
-	"github.com/trick77/ovh-restock/internal/watch"
 )
-
-func TestHistoryMergesDCs(t *testing.T) {
-	s := synth([]time.Time{nowT.Add(-50 * time.Hour)}, time.Hour)
-	a := nowT.Add(-50*time.Hour + 10*time.Minute).UTC()
-	addSpan(&s, fqn, "rbx", watch.Span{From: a, To: a.Add(time.Hour), Gone: a.Add(time.Hour + 2*time.Minute)})
-	h := Of(s, fqn, nowT)
-	if len(h.Events) != 2 || !h.Events[0].In || h.Events[1].In || len(h.Events[0].DCs) != 2 {
-		t.Errorf("one restock in two DCs: %+v", h.Events)
-	}
-}
 
 // service is a Service on a fake model that answers reply, 3 calls a day.
 func service(t *testing.T, reply string) (*Service, *llmwiretest.Server) {

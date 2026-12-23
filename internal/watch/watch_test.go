@@ -134,21 +134,18 @@ func TestCPUMinPct(t *testing.T) {
 	}
 }
 
-func TestInScope(t *testing.T) {
+func TestNearMiss(t *testing.T) {
 	c := Config{Want: []Want{{PriceMax: 25}}}
-	if !c.InScope(ks2) {
-		t.Error("just above not in scope")
-	}
 	if why, ok := c.NearMiss(ks2); !ok || why != "+1.99 € over 25" {
 		t.Errorf("near miss %q", why)
 	}
-	c.Want[0].PriceMax = 30
+	c.Want = append(c.Want, Want{PriceMax: 30})
 	if _, ok := c.NearMiss(ks2); ok {
-		t.Error("wanted reported as near")
+		t.Error("near one wish, wanted by another: reported as near")
 	}
-	c.Want[0].PriceMax = 10
-	if c.InScope(ks2) {
-		t.Error("far over in scope")
+	c.Want = []Want{{PriceMax: 10}}
+	if _, ok := c.NearMiss(ks2); ok {
+		t.Error("far over reported as near")
 	}
 }
 

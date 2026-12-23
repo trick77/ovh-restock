@@ -34,15 +34,7 @@ type Service struct {
 	mu    sync.Mutex
 	day   string
 	calls int
-	broke bool  // the day's budget ran out (logged once)
-	spent int64 // nano-USD at list price, since start
-}
-
-// Spent is what the calls cost so far, in USD at the vendor's list price.
-func (s *Service) Spent() float64 {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return float64(s.spent) / 1e9
+	broke bool // the day's budget ran out (logged once)
 }
 
 // FromEnv builds the client for model with llmwire's own configuration (LLMWIRE_<PROVIDER>_API_KEY). No model or a
@@ -104,11 +96,6 @@ func (s *Service) call(ctx context.Context, name string, sch map[string]any, sys
 	cctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	resp, _, err := s.o.Client.Chat(cctx, s.request(name, system+"\n\n"+guard, sch, answerTokens, string(payload)))
-	if resp != nil {
-		s.mu.Lock()
-		s.spent += resp.Usage.Cost.NanoUSD
-		s.mu.Unlock()
-	}
 	if err != nil {
 		return "", err
 	}
