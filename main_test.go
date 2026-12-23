@@ -291,7 +291,7 @@ func TestPollAsksModelForDigestOnly(t *testing.T) {
 		}
 	}
 	const ks2 = "24sk202.ram-32g-ecc-2133.softraid-2x450nvme"
-	if c := w.state.ChangesOf(ks2); len(c) != 2 {
+	if c := w.state.Changes(func(fqn string) bool { return fqn == ks2 }); len(c) != 2 {
 		t.Fatalf("changes %+v, want an arrival and a departure", c)
 	}
 	if n := len(srv.Requests()); n != 0 {

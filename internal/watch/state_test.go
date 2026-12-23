@@ -44,8 +44,8 @@ func TestObserveStreaks(t *testing.T) {
 		got[1].In || !got[1].At.Equal(at(2)) || got[1].For != 2*every {
 		t.Errorf("changes %+v", got)
 	}
-	if c := s.ChangesOf(ks2.FQN); !reflect.DeepEqual(c, got) {
-		t.Errorf("ChangesOf %+v", c)
+	if c := s.Changes(func(fqn string) bool { return fqn == ks2.FQN }); !reflect.DeepEqual(c, got) {
+		t.Errorf("one variant's changes %+v", c)
 	}
 	if c := s.Changes(func(string) bool { return false }); len(c) != 0 {
 		t.Errorf("filtered %+v", c)
