@@ -27,8 +27,7 @@ services:
       timeout: 5s
       retries: 3
       start_period: 15s
-    # ./data: app.db (SQLite: stock history, prices, updates, predictions). ./conf: config.json, the wishes,
-    # read-only inside.
+    # ./data: app.db (SQLite: stock history, prices, updates). ./conf: config.json, the wishes, read-only inside.
     volumes:
       - ./data:/data
       - ./conf:/conf:ro

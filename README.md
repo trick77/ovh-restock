@@ -1,16 +1,15 @@
 # OVH restock
 
-*Completely over-engineered, but cool: an LLM predicts when your 15 € server will be back.*
+*Completely over-engineered, but cool: a push the minute your 15 € server is back.*
 
 Get a push the minute an OVHcloud dedicated server you want comes back into stock.
 
 Kimsufi, So you Start, Rise and the bare-metal ranges sell out fast and restock without notice. OVH restock polls
 OVH's public stock API every minute or two, matches every server configuration against the wishes you write down
 (memory, disk, CPU, speed, price) and pushes the ones that just became orderable, with the order link. A status page
-keeps the history: when each server was in stock and for how long, what its price did, and, when restocks follow a
-rhythm, when the next one is likely.
+keeps the history: when each server was in stock and for how long, and what its price did.
 
-![The status page: wanted servers in stock with CPU speed against a reference, wishes, new servers just above a wish, and 30 days of stock history with a weekly restock pattern](docs/img/overview.png)
+![The status page: wanted servers in stock with CPU speed against a reference, wishes, new servers just above a wish, and 30 days of stock history](docs/img/overview.png)
 
 The screenshot shows live stock with a sample history.
 
@@ -23,12 +22,12 @@ The screenshot shows live stock with a sample history.
   Every restock is kept as an update on the page, pushed or not; one no channel took is sent again while in stock.
 - **How fast is it.** Cores, threads and the multi- and single-thread speed against a CPU of your choice, from
   PassMark figures. `cpu_min_pct` keeps out what is too slow.
-- **History.** 30 or 7 days per server and datacenter, stock changes, price changes, and the servers just above a
-  wish (one rule missed narrowly). Every server's stock and price is recorded, wanted or not, so a new wish starts
-  with its history.
-- **Restock patterns (optional).** With an LLM configured, servers that restock often enough are checked for a
-  rhythm ("back Tue and Thu around 06:00"). The model only proposes: the code drops any pattern the counted restocks
-  don't bear out, so no pattern is shown as none. A weekly digest and `-wish` (a wish in plain words) come with it.
+- **History.** 30 or 7 days per server and datacenter, with a line of counted facts per server (restocks in the
+  view, median stay, last seen), stock changes, price changes, and the servers just above a wish (one rule missed
+  narrowly). Every server's stock and price is recorded, wanted or not, so a new wish starts with its history.
+- **Weekly digest and `-wish` (optional).** With an LLM configured, a Sunday digest sums up the week: stock windows,
+  stays, price changes, new servers just above a wish. The code collects the figures, the model only words them; a
+  figure it invents falls back to the plain list. `-wish` turns a wish in plain words into a config block.
 - **One container**, SQLite in `data/app.db` (only changes are written), no login: the page is read-only.
 
 ## Setup
@@ -83,9 +82,9 @@ page. The page shows each server's code beside its name. `-wish "nvme, 64 GB, un
 
 ## Upgrading from 0.3
 
-0.4 keeps the state in `data/app.db` instead of JSON files. The first start imports `state.json`, `prices.json`,
-`predictions.json` and `hello.json` and renames them `*.imported`; nothing to do but pull and restart. Stock history
-of servers outside your wishes starts with the upgrade.
+0.4 keeps the state in `data/app.db` instead of JSON files. The first start imports `state.json`, `prices.json`
+and `hello.json` and renames the old JSON files `*.imported`; nothing to do but pull and restart. Stock history of
+servers outside your wishes starts with the upgrade.
 
 ## Development
 
@@ -94,5 +93,3 @@ mkdir -p data conf && cp config.example.json conf/config.json
 BACKEND_DATA_DIR=./data BACKEND_CONF_DIR=./conf BACKEND_ADDR=127.0.0.1:8080 go run .
 make check   # the full gate (ship)
 ```
-
-The LLM evals cost money and run only on request: see `internal/predict/eval_test.go`.
