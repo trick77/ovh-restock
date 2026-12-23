@@ -1,14 +1,18 @@
 package store
 
 import (
+	"database/sql"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
+	"testing/fstest"
 	"time"
 
+	"github.com/trick77/ship/kit/migrate"
+
 	"github.com/trick77/ovh-restock/internal/ovh"
-	"github.com/trick77/ovh-restock/internal/predict"
 	"github.com/trick77/ovh-restock/internal/watch"
 )
 
@@ -168,21 +172,46 @@ func TestOnlyChanges(t *testing.T) {
 	same(t, got, next)
 }
 
-func TestPredictionsAndHello(t *testing.T) {
+// A database of a release that still predicted loses the table and keeps the rest.
+func TestDropPrediction(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	const initial = "0001_init.sql"
+	b, err := fs.ReadFile(migrations(), initial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite3", dsn(filepath.Join(dir, FileName)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := migrate.Up(ctx, db, fstest.MapFS{initial: {Data: b}}, migrate.Options{Dialect: migrate.SQLite}); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{`INSERT INTO prediction (fqn, body) VALUES ('a', '{"pattern":true}'), ('b', '{}')`,
+		`INSERT INTO hello (key, at) VALUES ('k', 1)`} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatal(q, err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s := open(t, dir)
+	var n int
+	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE name = 'prediction'`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("prediction table still there: %d %v", n, err)
+	}
+	if h, err := s.Hello(ctx); err != nil || len(h) != 1 {
+		t.Errorf("hello %v %v", h, err)
+	}
+}
+
+func TestHello(t *testing.T) {
 	ctx := t.Context()
 	s := open(t, t.TempDir())
-	p := predict.Prediction{Asked: at(0), Model: "m", Pattern: true, Kind: "weekly", Summary: "Tue 06:00",
-		Next: predict.Window{From: at(10), To: at(20)}, Hits: 1, Tries: 2}
-	if err := s.SavePredictions(ctx, map[string]predict.Prediction{"a": p, "b": {}}, nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SavePredictions(ctx, nil, []string{"b"}); err != nil {
-		t.Fatal(err)
-	}
-	got, err := s.Predictions(ctx)
-	if err != nil || len(got) != 1 || got["a"].Summary != p.Summary || !got["a"].Next.From.Equal(p.Next.From) {
-		t.Errorf("predictions %+v %v", got, err)
-	}
 	if err := s.SaveHello(ctx, map[string]time.Time{"k": at(1)}); err != nil {
 		t.Fatal(err)
 	}
@@ -229,9 +258,6 @@ func TestImport(t *testing.T) {
 	if len(st.Events) != 2 || st.Events[0].Kind != watch.KindDigest || !st.Events[0].At.Equal(at(2)) ||
 		st.Events[0].Delivery != watch.Sent || st.Events[1].Delivery != "failed on channel 1 (ntfy)" {
 		t.Errorf("events %+v", st.Events)
-	}
-	if p, _ := s.Predictions(t.Context()); len(p) != 1 {
-		t.Errorf("predictions %v", p)
 	}
 	if h, _ := s.Hello(t.Context()); len(h) != 1 {
 		t.Errorf("hello %v", h)

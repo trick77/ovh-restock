@@ -243,7 +243,7 @@ func (c Config) near(v Variant) (why string, ok bool) {
 	return "", false
 }
 
-// InScope tells whether v is wanted or just above a wish: what the page's history, the log and the prediction look
+// InScope tells whether v is wanted or just above a wish: what the page's history, the log and the digest look
 // at. The state keeps every pair's history either way.
 func (c Config) InScope(v Variant) bool {
 	if c.Wanted(v) {

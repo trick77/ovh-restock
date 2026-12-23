@@ -45,8 +45,6 @@ type DigestServer struct {
 	Windows int      `json:"stock_windows"`
 	Stays   string   `json:"stays,omitempty"` // "20m–40m"
 	DCs     []string `json:"dcs,omitempty"`
-	Pattern string   `json:"pattern,omitempty"`
-	Hits    string   `json:"predicted_windows_hit,omitempty"` // "2 of 3"
 }
 
 // Digest is the week's data; the model only words it.
@@ -60,10 +58,9 @@ type Digest struct {
 // Empty tells whether nothing happened: then nothing is sent.
 func (d Digest) Empty() bool { return len(d.Servers) == 0 && len(d.Prices) == 0 && len(d.New) == 0 }
 
-// BuildDigest collects the week before now: stock windows of in-scope servers, price changes, predictions, servers
-// newly just above a wish.
-func BuildDigest(st watch.State, vs []watch.Variant, c watch.Config, preds map[string]Prediction, now time.Time,
-	loc *time.Location) Digest {
+// BuildDigest collects the week before now: stock windows of in-scope servers, price changes, servers newly just
+// above a wish.
+func BuildDigest(st watch.State, vs []watch.Variant, c watch.Config, now time.Time, loc *time.Location) Digest {
 	from := now.Add(-7 * 24 * time.Hour)
 	_, wk := now.In(loc).ISOWeek()
 	d := Digest{Week: fmt.Sprint(wk)}
@@ -82,7 +79,7 @@ func BuildDigest(st watch.State, vs []watch.Variant, c watch.Config, preds map[s
 		if isNear && watch.JustListed(ps, st.Since, now) {
 			d.New = append(d.New, fmt.Sprintf("%s %s %s (%s)", v.Label(), config(v), money(v.Rent), near))
 		}
-		// Arrivals as the prediction counts them: one restock in several DCs at once is one window.
+		// One restock in several DCs at once is one window.
 		ins, dcs, stays := 0, []string{}, []time.Duration{}
 		for _, e := range Of(st, v.FQN, now).Events {
 			if !e.In || e.At.Before(from) {
@@ -98,8 +95,7 @@ func BuildDigest(st watch.State, vs []watch.Variant, c watch.Config, preds map[s
 				stays = append(stays, e.For)
 			}
 		}
-		p, hasP := preds[v.FQN]
-		if ins == 0 && (!hasP || !p.Pattern) {
+		if ins == 0 {
 			continue
 		}
 		ds := DigestServer{Name: v.Label(), Config: config(v), Price: money(v.Rent),
@@ -112,12 +108,6 @@ func BuildDigest(st watch.State, vs []watch.Variant, c watch.Config, preds map[s
 		if len(stays) > 0 {
 			ds.Stays = dur(slices.Min(stays)) + "–" + dur(slices.Max(stays))
 		}
-		if hasP && p.Pattern {
-			ds.Pattern = p.Summary
-			if p.Tries > 0 {
-				ds.Hits = fmt.Sprintf("%d of %d", p.Hits, p.Tries)
-			}
-		}
 		d.Servers = append(d.Servers, ds)
 	}
 	return d
@@ -129,8 +119,8 @@ var digestSchema = map[string]any{
 }
 
 const digestPrompt = `You write a short weekly notification about dedicated servers a user watches at a hosting ` +
-	`provider. The data has, per server, its stock windows this week, whether a restock rhythm is known and how its ` +
-	`predicted windows went, price changes and servers newly just above the user's wishes.
+	`provider. The data has, per server, its stock windows this week, and lists price changes and ` +
+	`servers newly just above the user's wishes.
 
 Write plain English, at most 800 characters, no markdown, no greeting. Lead with what matters: servers that were ` +
 	`in stock, and when; then price changes; then new servers. Use only figures from the data, written exactly as ` +
@@ -190,12 +180,6 @@ func Plain(d Digest) string {
 		}
 		if len(s.DCs) > 0 {
 			l += ", " + strings.Join(s.DCs, ", ")
-		}
-		if s.Pattern != "" {
-			l += " · " + s.Pattern
-			if s.Hits != "" {
-				l += " (" + s.Hits + " hit)"
-			}
 		}
 		if s.Near != "" {
 			l += " · just above: " + s.Near

@@ -2,6 +2,7 @@ package predict
 
 import (
 	"context"
+	"encoding/json"
 	"math/rand/v2"
 	"strings"
 	"testing"
@@ -30,7 +31,7 @@ func TestDigestDue(t *testing.T) {
 
 func digestFixture() (watch.State, []watch.Variant, watch.Config) {
 	r := rand.New(rand.NewPCG(1, 1))
-	st := synth(weekly(r, []time.Weekday{time.Tuesday, time.Thursday}, 6, 0, 20*time.Minute, 0), 30*time.Minute)
+	st := synth(weekly(r, []time.Weekday{time.Tuesday, time.Thursday}, 6, 20*time.Minute), 30*time.Minute)
 	v := watch.Variant{FQN: fqn, Name: "KS-2", RAM: 32, Disks: []ovh.Disk{{Count: 2, SizeGB: 450, Kind: "nvme"}},
 		Rent: 18.99, Priced: true, Stock: map[string]string{"gra": "unavailable"}}
 	st.Prices = map[string][]watch.Price{fqn: {{At: nowT.AddDate(0, 0, -20), Rent: 20.99}, {At: nowT.AddDate(0, 0, -2), Rent: 18.99}}}
@@ -39,23 +40,54 @@ func digestFixture() (watch.State, []watch.Variant, watch.Config) {
 
 func TestBuildDigest(t *testing.T) {
 	st, vs, c := digestFixture()
-	d := BuildDigest(st, vs, c, map[string]Prediction{fqn: {Pattern: true, Summary: "Tue/Thu 06:00", Hits: 2, Tries: 2}},
-		nowT, zurich)
-	if d.Empty() || len(d.Servers) != 1 || d.Servers[0].Windows != 2 || d.Servers[0].Hits != "2 of 2" ||
-		len(d.Prices) != 1 {
+	d := BuildDigest(st, vs, c, nowT, zurich)
+	if d.Empty() || len(d.Servers) != 1 || d.Servers[0].Windows != 2 || len(d.Prices) != 1 {
 		t.Fatalf("digest %+v", d)
 	}
 	if !strings.Contains(Plain(d), "20.99 → 18.99") {
 		t.Errorf("plain %q", Plain(d))
 	}
-	if !BuildDigest(watch.State{}, nil, c, nil, nowT, zurich).Empty() {
+	if !BuildDigest(watch.State{}, nil, c, nowT, zurich).Empty() {
 		t.Error("empty week not empty")
+	}
+}
+
+// A price change is in the digest without a stock window that week; stock counts and stays are all a server's line
+// says, no pattern or hit rate.
+func TestDigestPriceWithoutStock(t *testing.T) {
+	st, vs, c := digestFixture()
+	quiet := vs[0]
+	quiet.FQN, quiet.Name, quiet.Rent = "y", "KS-4", 24.99
+	st.Prices["y"] = []watch.Price{{At: nowT.AddDate(0, 0, -20), Rent: 27.99}, {At: nowT.AddDate(0, 0, -1), Rent: 24.99}}
+	// In stock before the week, not in it.
+	old := nowT.AddDate(0, 0, -10).UTC()
+	addSpan(&st, "y", "gra", watch.Span{From: old, To: old.Add(time.Hour), Gone: old.Add(time.Hour)})
+	d := BuildDigest(st, append(vs, quiet), c, nowT, zurich)
+	if len(d.Servers) != 1 || d.Servers[0].Name != "KS-2" {
+		t.Errorf("servers %+v, want the one with a stock window", d.Servers)
+	}
+	if len(d.Prices) != 2 || !strings.HasPrefix(d.Prices[1], "KS-4") || !strings.HasSuffix(d.Prices[1], "27.99 → 24.99") {
+		t.Errorf("prices %q", d.Prices)
+	}
+	input, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, s := range map[string]string{"model input": string(input), "plain": Plain(d)} {
+		if !strings.Contains(s, "27.99 → 24.99") {
+			t.Errorf("%s lacks the price change: %s", name, s)
+		}
+		for _, bad := range []string{"pattern", "predicted", "hit"} {
+			if strings.Contains(s, bad) {
+				t.Errorf("%s holds %q: %s", name, bad, s)
+			}
+		}
 	}
 }
 
 func TestGrounded(t *testing.T) {
 	st, vs, c := digestFixture()
-	d := BuildDigest(st, vs, c, nil, nowT, zurich)
+	d := BuildDigest(st, vs, c, nowT, zurich)
 	if !Grounded("KS-2 was in stock 2 times; price 20.99 → 18.99.", d) {
 		t.Error("grounded text refused")
 	}
@@ -69,7 +101,7 @@ func TestGrounded(t *testing.T) {
 
 func TestWords(t *testing.T) {
 	st, vs, c := digestFixture()
-	d := BuildDigest(st, vs, c, nil, nowT, zurich)
+	d := BuildDigest(st, vs, c, nowT, zurich)
 	s, _ := service(t, `{"text":"KS-2 was in stock 2 times this week."}`)
 	if _, body := s.Words(context.Background(), d); body != "KS-2 was in stock 2 times this week." {
 		t.Errorf("grounded words replaced: %q", body)

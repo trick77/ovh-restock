@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/trick77/ovh-restock/internal/predict"
 	"github.com/trick77/ovh-restock/internal/watch"
 )
 
@@ -21,7 +20,7 @@ import (
 const (
 	legacyState       = "state.json"
 	legacyPrices      = "prices.json"
-	legacyPredictions = "predictions.json"
+	legacyPredictions = "predictions.json" // renamed only, nothing reads it
 	legacyHello       = "hello.json"
 )
 
@@ -134,10 +133,6 @@ func (s *Store) importLegacy(ctx context.Context, dir string) error {
 			st.Prices[k] = append(st.Prices[k], watch.Price{At: stamp(p.At), Rent: p.Rent, Setup: p.Setup})
 		}
 	}
-	var preds map[string]predict.Prediction
-	if _, err := readJSON(filepath.Join(dir, legacyPredictions), &preds); err != nil {
-		return err
-	}
 	var took map[string]time.Time
 	if _, err := readJSON(filepath.Join(dir, legacyHello), &took); err != nil {
 		return err
@@ -149,9 +144,6 @@ func (s *Store) importLegacy(ctx context.Context, dir string) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	if err := save(ctx, tx, watch.State{}, st); err != nil {
-		return err
-	}
-	if err := savePredictions(ctx, tx, preds, nil); err != nil {
 		return err
 	}
 	if err := saveHello(ctx, tx, took); err != nil {
@@ -166,8 +158,7 @@ func (s *Store) importLegacy(ctx context.Context, dir string) error {
 			spans += len(sp)
 		}
 	}
-	slog.Info("imported the JSON state", "spans", spans, "prices", len(st.Prices), "events", len(st.Events),
-		"predictions", len(preds))
+	slog.Info("imported the JSON state", "spans", spans, "prices", len(st.Prices), "events", len(st.Events))
 	for _, f := range []string{legacyState, legacyPrices, legacyPredictions, legacyHello} {
 		p := filepath.Join(dir, f)
 		if err := os.Rename(p, p+".imported"); err != nil && !errors.Is(err, fs.ErrNotExist) {
