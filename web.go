@@ -449,7 +449,7 @@ func history(scope []watch.Variant, near map[string]string, s watch.State,
 	var active []histVariant
 	for _, v := range scope {
 		h := histVariant{Name: v.Label(), Code: code(v.Name, v.PlanCode), Desc: desc(v), Near: near[v.FQN],
-			Facts: stockFacts(s.Spans[v.FQN], s.PolledAt, now, window)}
+			Facts: stockFacts(s.Spans[v.FQN], s, len(v.InStock()) > 0, now, window)}
 		if ps := s.Prices[v.FQN]; len(ps) >= 2 && watch.RentChanged(ps[len(ps)-1].Rent, ps[len(ps)-2].Rent) {
 			h.Was = cell{Text: "was " + money(ps[len(ps)-2].Rent) + " until " + ps[len(ps)-1].At.Local().Format("02.01."),
 				Class: "was"}
@@ -502,16 +502,23 @@ func history(scope []watch.Variant, near map[string]string, s watch.State,
 	return active, quiet, axis, total
 }
 
-// stockWindow is a stretch a variant was in stock without a break, in any DC.
+// stockWindow is a stretch a variant was in stock without a seen break, in any DC.
 type stockWindow struct {
 	from, end time.Time // end: the poll that found it gone, as in Activity; where nobody saw that, the last one in stock
 	last      time.Time // the last poll in stock, where the bar's segment ends
 	open      bool
+	quiet     bool // nobody saw it come in
+	gone      bool // a poll saw it sold out
 }
 
 // stockWindows merges one variant's spans, oldest first. From the spans, not the stock log: that has no "in" for
-// stock that came unseen, and the bar draws it. polled is the last poll: a span that reaches it is still running.
-func stockWindows(byDC map[string][]watch.Span, polled time.Time) []stockWindow {
+// stock that came unseen, and the bar draws it. A span that reaches s's last poll is still running. In stock before
+// and after a polling pause is one window: nobody saw it leave or come.
+func stockWindows(byDC map[string][]watch.Span, s watch.State) []stockWindow {
+	// Only without a poll in between: one that found it sold out right after a pause leaves no Gone.
+	unpolled := func(from, to time.Time) bool {
+		return !slices.ContainsFunc(s.Polled, func(r watch.Span) bool { return r.To.After(from) && r.From.Before(to) })
+	}
 	var spans []watch.Span
 	for _, sp := range byDC {
 		spans = append(spans, sp...)
@@ -520,11 +527,20 @@ func stockWindows(byDC map[string][]watch.Span, polled time.Time) []stockWindow 
 	var out []stockWindow
 	for _, sp := range spans {
 		w := stockWindow{from: sp.From, end: watch.Later(sp.To, sp.Gone), last: sp.To,
-			open: sp.Gone.IsZero() && !sp.To.Before(polled)}
-		if n := len(out); n > 0 && !w.from.After(out[n-1].end) {
+			open: sp.Gone.IsZero() && !sp.To.Before(s.PolledAt), quiet: sp.Quiet, gone: !sp.Gone.IsZero()}
+		if n := len(out); n > 0 {
 			p := &out[n-1]
-			p.end, p.last, p.open = watch.Later(p.end, w.end), watch.Later(p.last, w.last), p.open || w.open
-			continue
+			if !w.from.After(p.end) || w.quiet && !p.gone && unpolled(p.last, w.from) {
+				// The DC in stock longest decides whether the end was seen.
+				switch c := w.last.Compare(p.last); {
+				case c > 0:
+					p.gone = w.gone
+				case c == 0:
+					p.gone = p.gone && w.gone
+				}
+				p.end, p.last, p.open = watch.Later(p.end, w.end), watch.Later(p.last, w.last), p.open || w.open
+				continue
+			}
 		}
 		out = append(out, w)
 	}
@@ -532,9 +548,10 @@ func stockWindows(byDC map[string][]watch.Span, polled time.Time) []stockWindow 
 }
 
 // stockFacts is the line under a history block's name: how often it was in stock in the window, for how long, and
-// when last. It counts what the bar shows, a restock that began before it included, with its full stay.
-func stockFacts(byDC map[string][]watch.Span, polled, now time.Time, window time.Duration) []cell {
-	ws := slices.DeleteFunc(stockWindows(byDC, polled), func(w stockWindow) bool {
+// when last. It counts what the bar shows, a restock that began before it included, with its full stay. A stay needs
+// both ends seen. in: in stock on the page now, the spans alone may still say so when it no longer is (see lastCell).
+func stockFacts(byDC map[string][]watch.Span, s watch.State, in bool, now time.Time, window time.Duration) []cell {
+	ws := slices.DeleteFunc(stockWindows(byDC, s), func(w stockWindow) bool {
 		return w.last.Before(now.Add(-window)) || w.from.After(now)
 	})
 	if len(ws) == 0 {
@@ -547,7 +564,7 @@ func stockFacts(byDC map[string][]watch.Span, polled, now time.Time, window time
 	facts := []cell{{Text: fmt.Sprintf("%d %s in %d days", len(ws), noun, int(window/(24*time.Hour)))}}
 	var stays []time.Duration
 	for _, w := range ws {
-		if !w.open {
+		if w.gone && !w.quiet {
 			stays = append(stays, w.end.Sub(w.from))
 		}
 	}
@@ -557,11 +574,12 @@ func stockFacts(byDC map[string][]watch.Span, polled, now time.Time, window time
 	case 1:
 		facts = append(facts, cell{Text: "stayed " + compact(stays[0])})
 	default:
-		facts = append(facts, cell{Text: "stays " + compact(stays[n/2]) + " (median)",
+		median := (stays[(n-1)/2] + stays[n/2]) / 2 // odd n: the same one twice
+		facts = append(facts, cell{Text: "stays " + compact(median) + " (median)",
 			Title: compact(stays[0]) + "–" + compact(stays[n-1])})
 	}
 	last := ws[len(ws)-1]
-	if last.open {
+	if last.open && in {
 		return append(facts, cell{Text: "in stock now"})
 	}
 	return append(facts, cell{Text: "last " + compact(now.Sub(last.end)) + " ago", Title: abs(last.end)})
