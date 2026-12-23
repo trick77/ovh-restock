@@ -30,9 +30,9 @@ migrate). Page: `html/template` + one inline script, no framework: SSE live swap
 - Starts with the deploy. Nothing before the first catalog: `Wanted` needs CPU/price, spans would start late.
 - A pause over 3 intervals + 5 min ends every streak and span (must not claim stock nobody saw; slack: a hanging
   catalog takes 2×90 s). A span that starts unseen (first poll after a start, gap) logs no "in".
-- Spans for every pair (user: a new wish must not wait weeks; ≤ 0.3 in-scope only). Page/log/digest/LLM read
+- Spans for every pair (user: a new wish must not wait weeks; ≤ 0.3 in-scope only). Page/log/digest read
   in-scope: wanted or *just above* (one rule missed narrowly: price ≤ +10 %, RAM one step, disk ≤ 10 %). Before
-  `AllSince`: no data, no gate time. Kept 90 d (weekly rhythm needs > 4 repeats). Price chart rejected (user).
+  `AllSince`: no data, no gate time. Kept 90 d (shortening deletes history for good). Price chart rejected (user).
 - Style: ../trakk's Warm Editorial dark (user). Pills = states/DCs; product code muted mono, no pill; code + cores on
   a cell's 2nd line; cart after the name, only when orderable, none in Activity; app icon on trakk's chip.
   Activity = stock log + pushes + digests, one line each (all user).
@@ -42,20 +42,16 @@ migrate). Page: `html/template` + one inline script, no framework: SSE live swap
 - `data/app.db`, one tx per poll, only the diff (user: only changes; 19.5k pairs, 5.7k in stock, 2026-11). Schema:
   `docs/schema.md`, generated.
 - ≤ 0.3 JSON imported once (`internal/store/legacy.go`); drop it once prod ran 0.4. Variants with a span before
-  `AllSince` were in scope then: tracked from `Since`, or their predictions die at the upgrade.
+  `AllSince` were in scope then: tracked from `Since` (else their history reads as no data).
 
 ## LLM (internal/predict, why)
 
-- User's hard rule: no pattern → say so, never invent one. The model only proposes; code gates and judges:
-  - no call below ≥ 14 d observed, ≥ 4 arrivals, < 80 % of the time in stock (rare and always-there aren't sent);
-  - a slot must catch ≥ half the observed weeks/days, an interval sit within 20 % of the measured median gap with
-    regular gaps; evidence must cite real arrivals. Else "none".
-- Asked only on a change (user): a departure newer than the last call saw, ≤ 1 call/variant/6 h. Windows and hit
-  rate rolled by code; an unwatched window counts neither way.
-- GLM 5.3 flash in prod (z.ai). Evals on MiMo flash only (user), never a paid run without the user's yes per run.
-- Time-of-day tendency (`tod.go`) is arithmetic, no LLM: all 24 calls said "none" (2026-12), user saw KS-4 evenings
-  (mostly, not daily: no prompt kind). Scan-corrected by Monte Carlo; bar ≤ 25 % chance is loose by user choice
-  (KS-4: 22 %). An LLM pattern wins over it.
+- Only the Sunday digest + `-wish`; package name `predict` kept.
+- Restock prediction removed 2026-12 (user: slots follow no deterministic pattern). Live after ~4 weeks: 24 history
+  blocks, 0 LLM patterns, 18× "none found so far", "Next likely" tile never shown; 6 arithmetic tendencies, 2-4 h
+  windows catching 1/3-2/3 of restocks, two at 17 % and 23 % chance of being random. Don't bring a forecast back: the
+  page describes (restock count, median stay, last seen), it does not predict.
+- GLM 5.3 flash in prod (z.ai). Never a paid run without the user's yes per run.
 - "Almost" is arithmetic, no LLM. Digest figures checked against the data; one unknown number → plain list.
 
 ## Push logic (why)
