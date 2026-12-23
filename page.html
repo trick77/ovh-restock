@@ -237,7 +237,7 @@ table.t td.m { display: none; }
 </section>
 {{end}}</div>
 
-<div class="h2"><h2>History</h2><p>Last {{.Days}} days, wanted and just above.</p><span class="more seg">{{if eq .Days 30}}<b>30 days</b><a href="?days=7{{if .ShowAll}}&all=1{{end}}">7 days</a>{{else}}<a href="?days=30{{if .ShowAll}}&all=1{{end}}">30 days</a><b>7 days</b>{{end}}</span></div>
+<div class="h2"><h2>History</h2><p>Last {{.Days}} days, wanted and just above.</p><span class="more seg">{{if eq .Days 30}}<a href="?days=7{{if .ShowAll}}&all=1{{end}}">7 days</a><b>30 days</b>{{else}}<b>7 days</b><a href="?days=30{{if .ShowAll}}&all=1{{end}}">30 days</a>{{end}}</span></div>
 <section class="panel hist">
   <div class="legend"><span><i class="h-in"></i>Orderable 1H</span><span><i class="h-slow"></i>Orderable 72H</span><span><i class="h-out"></i>Sold out</span><span><i class="nodata"></i>No data</span></div>
 {{if .History}}  <div class="axis"><b></b><div>{{range .Ticks}}<span{{if .End}} class="end"{{end}} style="left:{{pos .X $.HistW}}%">{{.Text}}</span>{{end}}</div></div>
