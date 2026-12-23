@@ -71,7 +71,11 @@ func TestPage(t *testing.T) {
 	if strings.Contains(body, "s3cret") || strings.Contains(body, "ntfy.example.com") {
 		t.Error("page leaks the notify URL")
 	}
-	if !strings.Contains(get("/?days=7"), "Last 7 days") {
+	if !strings.Contains(body, `<a href="?days=7">7 days</a><b>30 days</b>`) {
+		t.Error("30 days not the default, or not after 7")
+	}
+	if week := get("/?days=7"); !strings.Contains(week, "Last 7 days") ||
+		!strings.Contains(week, `<b>7 days</b><a href="?days=30">30 days</a>`) {
 		t.Error("?days=7 not the 7-day view")
 	}
 	if !strings.Contains(get("/?all=1"), "KS-GONE") {
