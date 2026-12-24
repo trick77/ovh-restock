@@ -135,7 +135,7 @@ func (s *Service) spend() bool {
 	if s.calls >= s.o.DailyCalls {
 		if !s.broke {
 			s.broke = true
-			s.o.Log.Warn("model: daily call budget spent", "calls", s.o.DailyCalls)
+			s.o.Log.Warn("daily model call budget spent", "calls", s.o.DailyCalls)
 		}
 		return false
 	}

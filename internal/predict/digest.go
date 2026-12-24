@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/trick77/ship/kit/logging"
+
 	"github.com/trick77/ovh-restock/internal/watch"
 )
 
@@ -143,14 +145,14 @@ func (s *Service) Words(ctx context.Context, d Digest) (title, body string) {
 	plain := Plain(d)
 	obj, err := s.call(ctx, "digest", digestSchema, digestPrompt, d, 600)
 	if err != nil {
-		s.o.Log.Warn("digest", "err", err)
+		s.o.Log.Warn("digest not worded by the model", logging.Err(err))
 		return title, plain
 	}
 	var a struct {
 		Text string `json:"text"`
 	}
 	if err := json.Unmarshal([]byte(obj), &a); err != nil || !Grounded(a.Text, d) {
-		s.o.Log.Warn("digest: model text dropped", "err", err)
+		s.o.Log.Warn("digest text of the model dropped", logging.Err(err))
 		return title, plain
 	}
 	return title, strings.TrimSpace(a.Text)

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/trick77/ship/kit/logging"
+
 	"github.com/trick77/ovh-restock/internal/watch"
 )
 
@@ -162,7 +164,7 @@ func (s *Store) importLegacy(ctx context.Context, dir string) error {
 	for _, f := range []string{legacyState, legacyPrices, legacyPredictions, legacyHello} {
 		p := filepath.Join(dir, f)
 		if err := os.Rename(p, p+".imported"); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			slog.Warn("import: not renamed", "file", f, "err", err)
+			slog.Warn("imported file not renamed", "file", f, logging.Err(err))
 		}
 	}
 	return nil
