@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -78,6 +80,25 @@ func TestLogServe(t *testing.T) {
 	all := strings.Split(strings.TrimSpace(b.String()), "\n")
 	if lines["started"] == nil || !strings.Contains(all[len(all)-1], `"stopped"`) {
 		t.Errorf("want started, and stopped last: %s", b)
+	}
+}
+
+func TestLogServePortTaken(t *testing.T) {
+	t.Setenv("BACKEND_NOTIFY_URLS", "")
+	dirs(t, `{"datacenters":["gra"],"interval":"2m","want":[{"ram_max_gb":32}]}`)
+	b := captureLog(t, false)
+	// It holds the port and stands in for the OVH API of the first poll.
+	taken := httptest.NewServer(http.NotFoundHandler())
+	defer taken.Close()
+	before := apiBase
+	apiBase = taken.URL
+	t.Cleanup(func() { apiBase = before })
+	if err := serve(t.Context(), taken.Listener.Addr().String(), false, false); !errors.Is(err, syscall.EADDRINUSE) {
+		t.Fatalf("err %v, want address in use", err)
+	}
+	lines := logLines(t, b)
+	if lines["config"] == nil || lines["started"] != nil || lines["stopped"] != nil {
+		t.Errorf("want config, neither started nor stopped: %s", b)
 	}
 }
 

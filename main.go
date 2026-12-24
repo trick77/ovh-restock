@@ -14,6 +14,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -213,11 +214,10 @@ func serve(ctx context.Context, addr string, notifyTest, digestNow bool) error {
 			}
 		}
 	})
-	slog.Info("started", "addr", addr)
-	// Serve returns at once when the address can't be bound; stop ends the poll loop then too.
+	// ServeReady returns at once when the address can't be bound; stop ends the poll loop then too.
 	srv := httpx.NewServer(addr, w.routes())
 	srv.RegisterOnShutdown(w.hub.Close) // an open stream is never idle: Shutdown would wait out its timeout
-	err = httpx.Serve(ctx, srv, 5*time.Second)
+	err = httpx.ServeReady(ctx, srv, 5*time.Second, func(net.Addr) { slog.Info("started", "addr", addr) })
 	stop()
 	wg.Wait()
 	if err == nil {
