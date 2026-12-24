@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/trick77/ship/kit/httpx"
+	"github.com/trick77/ship/kit/logging"
 
 	"github.com/trick77/ovh-restock/internal/ovh"
 	"github.com/trick77/ovh-restock/internal/watch"
@@ -301,7 +302,7 @@ func (w *watcher) page(rw http.ResponseWriter, r *http.Request) {
 	}
 	rw.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := page.Execute(rw, &d); err != nil {
-		slog.Warn("page", "err", err)
+		slog.Warn("page not rendered", logging.Err(err))
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -22,6 +23,7 @@ import (
 	"time"
 
 	"github.com/trick77/ship/kit/httpx"
+	"github.com/trick77/ship/kit/logging"
 	"github.com/trick77/ship/kit/run"
 	"github.com/trick77/ship/kit/sse"
 	"github.com/trick77/ship/kit/version"
@@ -53,6 +55,10 @@ func main() {
 	if *healthcheck {
 		os.Exit(httpx.Healthcheck(httpx.LocalURL(addr, "/healthz")))
 	}
+	if err := setupLog(os.Stderr, *wish != "" || *notifyTest); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	ctx, stop := run.Context(context.Background())
 	var err error
 	if *wish != "" {
@@ -62,9 +68,20 @@ func main() {
 	}
 	stop()
 	if err != nil {
-		slog.Error("exit", "err", err)
+		slog.Error("exit", logging.Err(err))
 		os.Exit(1)
 	}
+}
+
+// setupLog makes slog write to w: ECS, the service's lines are collected, or text where -wish and -notify-test answer
+// a person.
+func setupLog(w io.Writer, person bool) error {
+	format := logging.ECS
+	if person {
+		format = logging.Text
+	}
+	_, err := logging.Setup(logging.Options{Format: format, Service: "ovh-restock", Writer: w})
+	return err
 }
 
 // apiBase is the OVH API; the tests point it at a fake.
@@ -87,7 +104,7 @@ func llmFromEnv() (*predict.Service, error) {
 		}
 	}
 	if client == nil {
-		slog.Info("no LLM: digest and -wish are off", "model", model)
+		slog.Info("no LLM, digest and -wish are off", "model", model)
 	}
 	return predict.New(predict.Options{Client: client, Model: model, DailyCalls: daily, Loc: time.Local})
 }
@@ -165,10 +182,10 @@ func serve(ctx context.Context, addr string, notifyTest, digestNow bool) error {
 	if err != nil {
 		return err
 	}
-	slog.Info("config", "version", version.String(), "datacenters", cfg.Datacenters, "interval", cfg.Interval.String(), "wants", len(cfg.Want),
+	slog.Info("config", "version", version.String(), "datacenters", cfg.Datacenters, "interval", time.Duration(cfg.Interval), "wants", len(cfg.Want),
 		"channels", channels.Labels(), "off", off)
 	if channels == nil {
-		slog.Warn(noChannel + ": restocks are kept as events on the page, nothing is pushed")
+		slog.Warn("nothing is pushed, restocks are kept as events on the page", "reason", noChannel)
 	}
 
 	svc, err := llmFromEnv()
@@ -196,13 +213,16 @@ func serve(ctx context.Context, addr string, notifyTest, digestNow bool) error {
 			}
 		}
 	})
-	slog.Info("listening", "addr", addr)
+	slog.Info("started", "addr", addr)
 	// Serve returns at once when the address can't be bound; stop ends the poll loop then too.
 	srv := httpx.NewServer(addr, w.routes())
 	srv.RegisterOnShutdown(w.hub.Close) // an open stream is never idle: Shutdown would wait out its timeout
 	err = httpx.Serve(ctx, srv, 5*time.Second)
 	stop()
 	wg.Wait()
+	if err == nil {
+		slog.Info("stopped")
+	}
 	return err
 }
 
@@ -240,7 +260,7 @@ func (w *watcher) poll(ctx context.Context) {
 		w.mu.Lock()
 		if err != nil {
 			w.catErr = err.Error()
-			slog.Warn("catalog", "err", err)
+			slog.Warn("catalog not fetched", logging.Err(err))
 		} else {
 			w.catalog, w.catalogAt, w.catErr = cat, time.Now(), ""
 		}
@@ -250,7 +270,7 @@ func (w *watcher) poll(ctx context.Context) {
 	av, err := w.client.Availabilities(ctx)
 	if err != nil {
 		// A failed poll changes nothing: forgetting the state would push everything again on the next good one.
-		slog.Warn("availability", "err", err)
+		slog.Warn("availability not fetched", logging.Err(err))
 		w.mu.Lock()
 		w.pollErr = err.Error()
 		w.mu.Unlock()
@@ -352,7 +372,7 @@ func (w *watcher) save(ctx context.Context, next watch.State) bool {
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	if err := w.db.Save(sctx, w.saved, next); err != nil {
-		slog.Error("state", "err", err)
+		slog.Error("state not saved", logging.Err(err))
 		return false
 	}
 	w.saved = next
@@ -397,16 +417,17 @@ func urlKey(u string) string {
 // helloQuiet: a dead channel shows now, not at the first restock. Not kept in the push list: the page shows
 // restocks. A shutdown cuts the send; what was cut counts as not taken.
 func hello(ctx context.Context, urls []string, marks helloMarks, now time.Time) {
+	log := slog.With("area", "start_test_push")
 	took, err := marks.Hello(ctx)
 	if err != nil {
-		slog.Warn("start's test push: marks unreadable, every channel is tested", "err", err)
+		log.Warn("marks unreadable, every channel is tested", logging.Err(err))
 		took = map[string]time.Time{}
 	}
 	var due, labels []string
 	for i, u := range urls {
 		label := fmt.Sprintf("channel %d (%s)", i+1, notify.Scheme(u))
 		if since := now.Sub(took[urlKey(u)]); since >= 0 && since < helloQuiet {
-			slog.Info("start's test push skipped: the channel took one recently", "channel", label, "ago", since.Round(time.Second))
+			log.Info("test push skipped, the channel took one recently", "channel", label, "ago", since.Round(time.Second))
 			continue
 		}
 		due, labels = append(due, u), append(labels, label)
@@ -423,22 +444,22 @@ func hello(ctx context.Context, urls []string, marks helloMarks, now time.Time) 
 	}
 	channels, err := notify.NewChannels(due)
 	if err != nil { // serve parsed every URL already
-		slog.Warn("start's test push", "err", err)
+		log.Warn("test push not sent", logging.Err(err))
 		return
 	}
 	ds, _ := channels.DeliverMessage(ctx, notify.Message{Title: "OVH restock test push",
 		Body: "OVH restock " + version.String() + " started. Test push, sent at every start: this channel works.", Severity: notify.Low})
 	for i, d := range ds {
 		if d.Err != nil {
-			slog.Warn("start's test push not delivered", "channel", labels[i], "err", d.Err) // scrubbed by notify
+			log.Warn("test push not delivered", "channel", labels[i], logging.Err(d.Err)) // scrubbed by notify
 			delete(keep, urlKey(due[i]))
 			continue
 		}
 		keep[urlKey(due[i])] = now
-		slog.Info("start's test push sent", "channel", labels[i])
+		log.Info("test push sent", "channel", labels[i])
 	}
 	if err := marks.SaveHello(context.WithoutCancel(ctx), keep); err != nil {
-		slog.Warn("start's test push: marks not written", "err", err)
+		log.Warn("marks not written", logging.Err(err))
 	}
 }
 
@@ -452,7 +473,7 @@ func (w *watcher) deliver(title, body string, sev notify.Severity) (delivery str
 		slog.Info("pushed", "title", title)
 		return watch.Sent, false
 	}
-	slog.Warn("push", "err", err)
+	slog.Warn("push failed", logging.Err(err))
 	// The page has no login: it names the failed channels only. The error text may quote the URL (an ntfy topic is
 	// its secret); it goes to the log.
 	var se *notify.SendError

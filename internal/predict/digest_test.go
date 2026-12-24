@@ -175,6 +175,10 @@ func TestWords(t *testing.T) {
 	if _, body := s.Words(context.Background(), d); body != Plain(d) {
 		t.Errorf("invented figure not replaced by the plain list: %q", body)
 	}
+	s, _ = service(t, "no JSON")
+	if _, body := s.Words(context.Background(), d); body != Plain(d) {
+		t.Errorf("failed call not replaced by the plain list: %q", body)
+	}
 }
 
 func TestWish(t *testing.T) {
