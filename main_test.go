@@ -404,6 +404,37 @@ func TestHello(t *testing.T) {
 	}
 }
 
+func TestCatalogRetryWaits(t *testing.T) {
+	var tries atomic.Int32
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/order/catalog/public/eco" {
+			tries.Add(1)
+		}
+		http.Error(w, "down", http.StatusBadGateway)
+	}))
+	defer down.Close()
+	client := ovh.NewClient()
+	client.Base = down.URL
+	// An old catalog is loaded and a refresh just failed: the next poll leaves the catalog endpoint alone.
+	w := &watcher{client: client, catalog: &ovh.Catalog{}, catalogAt: time.Now().Add(-2 * catalogAge)}
+	w.poll(t.Context())
+	w.poll(t.Context())
+	if n := tries.Load(); n != 1 {
+		t.Errorf("old catalog: %d tries, want 1", n)
+	}
+	if w.catErr == "" {
+		t.Error("failed refresh not shown")
+	}
+	// No catalog at all: every poll tries again.
+	tries.Store(0)
+	w = &watcher{client: client}
+	w.poll(t.Context())
+	w.poll(t.Context())
+	if n := tries.Load(); n != 2 {
+		t.Errorf("no catalog: %d tries, want 2", n)
+	}
+}
+
 func TestPollFailureKeepsState(t *testing.T) {
 	// The catalog loads: without one a poll decides nothing, whatever the availability call gave.
 	up := fakeOVH(t).Config.Handler
