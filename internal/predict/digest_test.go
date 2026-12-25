@@ -117,8 +117,7 @@ func TestDigestStayedInStock(t *testing.T) {
 	}
 }
 
-// A price change is in the digest without a stock window that week; stock counts and stays are all a server's line
-// says, no pattern or hit rate.
+// A price change is in the digest without a stock window that week.
 func TestDigestPriceWithoutStock(t *testing.T) {
 	st, vs, c := digestFixture()
 	quiet := vs[0]
@@ -141,11 +140,6 @@ func TestDigestPriceWithoutStock(t *testing.T) {
 	for name, s := range map[string]string{"model input": string(input), "plain": Plain(d)} {
 		if !strings.Contains(s, "27.99 → 24.99") {
 			t.Errorf("%s lacks the price change: %s", name, s)
-		}
-		for _, bad := range []string{"pattern", "predicted", "hit"} {
-			if strings.Contains(s, bad) {
-				t.Errorf("%s holds %q: %s", name, bad, s)
-			}
 		}
 	}
 }

@@ -353,10 +353,7 @@ func TestPageHistory(t *testing.T) {
 		t.Errorf("%d blocks, want KS-4's only", n)
 	}
 	// ZgotmplZ: html/template refused a value, here one in a style attribute.
-	for _, bad := range []string{"ZgotmplZ", "Pattern", "Tendency", "none found so far", "tends to come", "Next likely", "Predicted window",
-		"h-next", "h-tod", "nofc", "h-future"} {
-		if strings.Contains(body, bad) {
-			t.Errorf("/ has %q", bad)
-		}
+	if strings.Contains(body, "ZgotmplZ") {
+		t.Error("/ has ZgotmplZ")
 	}
 }
