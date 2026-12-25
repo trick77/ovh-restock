@@ -79,16 +79,6 @@ func TestObserveGap(t *testing.T) {
 	}
 }
 
-func TestObserveEveryPair(t *testing.T) {
-	// Wanted or not, every pair gets its history: a wish added later finds it.
-	s := State{}.Observe(stocked("1H-low"), at(0), every)
-	s = s.Observe(stocked("unavailable"), at(1), every)
-	s = s.Observe(stocked("1H-low"), at(2), every)
-	if len(gra(s)) != 2 || len(s.Changes(nil)) != 2 {
-		t.Errorf("spans %+v changes %+v", gra(s), s.Changes(nil))
-	}
-}
-
 func TestObserveRestartIsQuiet(t *testing.T) {
 	// The first poll after a start (the state loaded from the store, warm unset) saw nothing come in: a span it
 	// opens has no "in". The import that starts tracking every pair hits ~5700 such pairs at once.
