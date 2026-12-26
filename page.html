@@ -17,7 +17,7 @@
   --bg: #1f1f1e; --panel: #1b1b1a; --border: #323230; --border-soft: #2a2a28;
   --ink: #faf9f5; --ink-dim: #e4e1d8; --wordmark: #f4f0e8; --muted: #9c9a92; --faint: #6f6d66;
   --online: #5aa06a; --danger: #c14638; --danger-ink: #ec7e7e; --ochre: #d6a15a;
-  --in: #6cc07e; --out: #30302d; --raised: #2c2c2a; --line: #494944;
+  --in: #6cc07e; --out: #30302d; --raised: #2c2c2a; --line: #494944; --accent: #e8833a;
   --sans: "Anthropic Sans", system-ui, "Segoe UI", sans-serif;
   --serif: "Anthropic Serif", Georgia, serif;
   --mono: "Anthropic Mono", ui-monospace, Menlo, monospace;
@@ -28,8 +28,14 @@ a { color: inherit; text-decoration: none; }
 a:hover { text-decoration: underline; text-decoration-color: var(--faint); }
 :focus-visible { outline: 2px solid var(--in); outline-offset: 2px; }
 
-.top { display: flex; align-items: center; gap: 6px 20px; padding: 14px max(24px, calc((100% - 1440px) / 2 + 24px)); border-bottom: 1px solid var(--border-soft); flex-wrap: wrap; }
-.wordmark { font: 500 25px/1 var(--serif); color: var(--wordmark); }
+.top { display: flex; align-items: center; gap: 4px; padding: 8px max(24px, calc((100% - 1440px) / 2 + 24px)); border-bottom: 1px solid var(--border-soft); flex-wrap: wrap; }
+.wordmark { margin-right: 16px; font: 500 22px/32px var(--serif); color: var(--wordmark); }
+/* The menu is ../radar's (user). */
+.nav { display: flex; gap: 4px; font-size: 14px; }
+.nav a { padding: 0 10px; color: var(--muted); line-height: 32px; white-space: nowrap; }
+.nav a:hover { color: var(--ink); text-decoration: none; }
+.nav a[aria-current] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); }
+.nav a span { margin-left: 6px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--in); }
 .top .meta { margin-left: auto; color: var(--muted); font-size: 13.5px; display: flex; flex-wrap: wrap; gap: 2px 16px; align-items: center; }
 .top .meta b { color: var(--ink-dim); font-weight: 500; }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--online); margin-right: 7px; }
@@ -45,6 +51,10 @@ main { max-width: 1440px; margin: 0 auto; padding: 0 24px 60px; }
 .h2 h2 { margin: 0; font: 500 21px/1.2 var(--serif); }
 .h2 p { margin: 0; color: var(--muted); font-size: 13px; }
 .h2 .more { margin-left: auto; font-size: 13px; color: var(--muted); }
+.h2 button.more { padding: 0; border: 0; background: none; font-family: inherit; line-height: inherit; cursor: pointer; }
+.h2 button.more:hover { color: var(--ink); }
+/* A view's first heading, right below the header. */
+main > .h2:nth-child(2), main > :nth-child(2) > .h2 { margin-top: 30px; }
 
 .panel { min-width: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
 .scroll { overflow-x: auto; }
@@ -164,6 +174,9 @@ table.t td.m { display: none; }
 #activity details { border-top: 1px solid var(--border-soft); }
 #activity summary { padding: 10px 22px; font-size: 13px; color: var(--muted); cursor: pointer; }
 #activity summary:hover { color: var(--ink); }
+/* With the script the button in the heading unfolds the rest, the summary is the way without. */
+.js #activity summary { display: none; }
+.js #activity details:not([open]) { border-top: 0; }
 .act .dig { color: var(--ink-dim); grid-column: 3 / 6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .act li.fresh { animation: fresh 2.4s ease-out; }
 @keyframes fresh { from { background: rgba(90,160,106,.14); } to { background: transparent; } }
@@ -175,8 +188,12 @@ table.t td.m { display: none; }
 .foot a { text-decoration: underline; text-decoration-color: var(--faint); }
 
 @media (max-width: 760px) {
-  .top { padding: 12px 16px; } main { padding: 0 16px 48px; }
-  .top .meta { margin-left: 0; }
+  .top { padding: 8px 16px; } main { padding: 0 16px 48px; }
+  .nav { flex-basis: 100%; margin: 0 -10px; }
+  .nav a { line-height: 44px; }
+  .top .meta { margin-left: 0; flex-basis: 100%; padding: 4px 0 6px; }
+  main > .h2:nth-child(2), main > :nth-child(2) > .h2 { margin-top: 24px; }
+  .h2 button.more { padding: 10px 0; }
   .now { padding: 24px 0 14px; } .now h1 { font-size: 30px; }
   .seg a, .seg b { padding: 10px 14px; }
   .hist { padding: 12px 14px 16px; }
@@ -205,6 +222,12 @@ table.t td.m { display: none; }
 <body>
 <header class="top">
   <div class="wordmark">OVH restock</div>
+  <nav class="nav" aria-label="Main">
+    <a href="./"{{if eq .View "overview"}} aria-current="page"{{end}}>Overview{{if .InStockN}}<span title="{{.InStockN}} wanted in stock">{{.InStockN}}</span>{{end}}</a>
+    <a href="history"{{if eq .View "history"}} aria-current="page"{{end}}>History</a>
+    <a href="wishes"{{if eq .View "wishes"}} aria-current="page"{{end}}>Wishes</a>
+    <a href="catalog"{{if eq .View "catalog"}} aria-current="page"{{end}}>Catalog</a>
+  </nav>
   <div class="meta">
     <span><i class="dot{{if .PollErr}} bad{{end}}"></i>polled <b title="{{abs .PolledAt}}"{{if not .PolledAt.IsZero}} data-at="{{.PolledAt.Unix}}"{{end}}>{{ago .PolledAt}}</b></span>
     <span>every {{.Interval}}</span>
@@ -214,19 +237,20 @@ table.t td.m { display: none; }
 </header>
 <main>
 {{/* What comes and goes sits in a <div> of its own that is always there: the live update swaps main's children by
-     index, and one more or less would replace them all and make the page jump. */}}
+     index, and one more or less would replace them all and make the page jump. True in every view. */}}
 <div>{{if .PollErr}}<p class="alert">Last poll failed: {{.PollErr}}</p>{{end}}
 {{if .CatErr}}<p class="alert">Catalog fetch failed: {{.CatErr}}</p>{{end}}</div>
 
+{{if eq .View "overview"}}
 <div class="now">{{with .Headline}}<h1>{{.Title}}</h1>
 <p>{{if not .At.IsZero}}{{.Lead}} <b title="{{abs .At}}" data-at="{{.At.Unix}}">{{ago .At}}</b>{{end}}{{.Rest}}{{if .Stay}} Wanted stock usually lasts <b>{{.Stay}}</b> (30-day median).{{end}}</p>{{end}}</div>
 <div>{{if .InStock}}
 <section class="panel scroll" id="stock">{{template "rows" (rowsOf .InStock $)}}</section>
-<p class="note"><span class="dt">✕ sold out there, blank: not offered there.</span>{{if .Ref}} Multi and single: CPU speed against {{.RefCPU}} ({{.Ref.Cores}}C/{{.Ref.Threads}}T).{{end}}{{if gt (len .InStock) (len .Wanted)}} Muted: just above a wish, never pushed.{{end}}</p>
+<p class="note"><span class="dt">✕ sold out there, blank: not offered there.</span>{{if .Ref}} Multi and single: CPU speed against {{.RefCPU}} ({{.Ref.Cores}}C/{{.Ref.Threads}}T).{{end}}{{if gt (len .InStock) .InStockN}} Muted: just above a wish, never pushed.{{end}}</p>
 {{end}}</div>
 
 <div>{{if .Activity}}
-<div class="h2"><h2>Activity</h2><p>Stock, prices, pushes and digests of wanted and just-above servers, newest first.</p></div>
+<div class="h2"><h2>Activity</h2><p>Stock, prices, pushes and digests of wanted and just-above servers, newest first.</p>{{if .Older}}<button type="button" class="more" id="unfold" aria-expanded="false" hidden>all activity</button>{{end}}</div>
 <section class="panel" id="activity">
 <ul class="act">
 {{range .Activity}}{{template "actrow" .}}{{end}}</ul>
@@ -236,8 +260,8 @@ table.t td.m { display: none; }
 </details>{{end}}
 </section>
 {{end}}</div>
-
-<div class="h2"><h2>History</h2><p>Last {{.Days}} days, wanted and just above.</p><span class="more seg">{{if eq .Days 30}}<a href="?days=7{{if .ShowAll}}&all=1{{end}}">7 days</a><b>30 days</b>{{else}}<b>7 days</b><a href="?days=30{{if .ShowAll}}&all=1{{end}}">30 days</a>{{end}}</span></div>
+{{else if eq .View "history"}}
+<div class="h2"><h2>History</h2><p>Last {{.Days}} days, wanted and just above.</p><span class="more seg">{{if eq .Days 30}}<a href="?days=7">7 days</a><b>30 days</b>{{else}}<b>7 days</b><a href="?days=30">30 days</a>{{end}}</span></div>
 <section class="panel hist">
   <div class="legend"><span><i class="h-in"></i>Orderable 1H</span><span><i class="h-slow"></i>Orderable 72H</span><span><i class="h-out"></i>Sold out</span><span><i class="nodata"></i>No data</span></div>
 {{if .History}}  <div class="axis"><b></b><div>{{range .Ticks}}<span{{if .End}} class="end"{{end}} style="left:{{pos .X $.HistW}}%">{{.Text}}</span>{{end}}</div></div>
@@ -248,6 +272,20 @@ table.t td.m { display: none; }
 {{else}}  <div class="quiet">No wanted variant was in stock in the last {{.Days}} days{{if .Since}} (tracking since {{abs .Since}}){{end}}.</div>
 {{end}}
 {{if and .History .Quiet}}  <div class="quiet">{{len .Quiet}} more servers without stock in {{.Days}} days: {{range $i, $q := .Quiet}}{{if lt $i 12}}{{if $i}}, {{end}}{{$q}}{{end}}{{end}}{{if gt (len .Quiet) 12}} …{{end}}</div>{{end}}
+</section>
+{{else if eq .View "wishes"}}
+<div class="h2"><h2>Wishes</h2><p>What config.json asks for, and what just misses it.</p></div>
+<section class="panel scroll">
+<table class="t">
+<tr><th>Wish</th><th>Rule</th><th class="num">Variants</th><th class="num" title="Misses one rule narrowly: price ≤ +10 %, RAM one step, disk ≤ 10 % short. Tracked like wanted ones, never pushed.">Just above</th><th class="num">In stock</th><th>Last in stock</th></tr>
+{{range .Wants}}<tr>
+  <td class="name">{{.Label}}</td><td class="rule"><span class="pills">{{range .Rule}}<span class="{{.Class}}"{{if .Title}} title="{{.Title}}"{{end}}>{{.Text}}</span>{{end}}</span></td>
+  <td class="num">{{if eq .All 0}}<span class="zero" title="No watched variant meets this wish, in stock or not">0</span>{{else}}{{.All}}{{end}}</td>
+  <td class="num">{{.Near}}</td>
+  <td class="num">{{.InStock}}</td>
+  <td{{if .Last.Class}} class="{{.Last.Class}}"{{end}}{{if .Last.Title}} title="{{.Last.Title}}"{{end}}>{{.Last.Text}}</td>
+</tr>
+{{end}}</table>
 </section>
 
 <div>{{if .Almost}}
@@ -267,23 +305,9 @@ table.t td.m { display: none; }
 {{end}}</table>
 </section>
 {{end}}</div>
-
-<div class="h2"><h2>Wishes</h2><p>What config.json asks for, and what just misses it.</p></div>
-<section class="panel scroll">
-<table class="t">
-<tr><th>Wish</th><th>Rule</th><th class="num">Variants</th><th class="num" title="Misses one rule narrowly: price ≤ +10 %, RAM one step, disk ≤ 10 % short. Tracked like wanted ones, never pushed.">Just above</th><th class="num">In stock</th><th>Last in stock</th></tr>
-{{range .Wants}}<tr>
-  <td class="name">{{.Label}}</td><td class="rule"><span class="pills">{{range .Rule}}<span class="{{.Class}}"{{if .Title}} title="{{.Title}}"{{end}}>{{.Text}}</span>{{end}}</span></td>
-  <td class="num">{{if eq .All 0}}<span class="zero" title="No watched variant meets this wish, in stock or not">0</span>{{else}}{{.All}}{{end}}</td>
-  <td class="num">{{.Near}}</td>
-  <td class="num">{{.InStock}}</td>
-  <td{{if .Last.Class}} class="{{.Last.Class}}"{{end}}{{if .Last.Title}} title="{{.Last.Title}}"{{end}}>{{.Last.Text}}</td>
-</tr>
-{{end}}</table>
-</section>
-
+{{else if eq .View "catalog"}}
 <div>{{if .Prices}}
-<div class="h2"><h2>Price changes</h2><p>Catalog prices, net of VAT. Wanted variants first.</p>{{if .MorePrices}}<a class="more" href="?all=1">all variants</a>{{end}}</div>
+<div class="h2"><h2>Price changes</h2><p>Catalog prices, net of VAT. Wanted variants first.</p>{{if .MorePrices}}<a class="more" href="?all=1">all price changes</a>{{end}}</div>
 <section class="panel scroll">
 <table class="t">
 <tr><th>Date</th><th>Server</th><th>Config</th><th class="num">€/mo</th><th class="num">Setup</th></tr>
@@ -294,11 +318,8 @@ table.t td.m { display: none; }
 </section>
 {{end}}</div>
 
-{{if .ShowAll}}
-<div class="h2"><h2>All {{.AllCount}} variants</h2><p>Every configuration listed in these datacenters.</p><a class="more" href="./">hide</a></div>
+<div class="h2"><h2>All {{len .All}} variants</h2><p>Every configuration listed in these datacenters.</p></div>
 <section class="panel scroll">{{template "rows" (rowsOf .All $)}}</section>
-{{else}}
-<div class="h2"><h2><a href="?all=1">Show all {{.AllCount}} variants</a></h2><p>Every configuration listed in these datacenters.</p></div>
 {{end}}
 <div class="foot">{{if .Since}}Tracking since {{abs .Since}}. {{end}}Prices from the FR catalog, net of VAT.{{if .Ref}} CPU figures: PassMark.{{end}} <a href="https://github.com/trick77/ovh-restock">Source on GitHub</a>.</div>
 </main>
@@ -323,8 +344,25 @@ table.t td.m { display: none; }
     c.querySelectorAll("[data-at]").forEach((x) => { x.textContent = ""; });
     c.querySelectorAll("[data-key]").forEach((x) => { x.removeAttribute("class"); });
     c.querySelectorAll("details").forEach((x) => { x.open = false; });
+    c.querySelectorAll("#unfold").forEach((x) => { x.textContent = ""; x.removeAttribute("aria-expanded"); x.hidden = false; });
     return c.outerHTML;
   };
+  // The heading's button unfolds the log. details.open is the only state, the button follows it, however it opened
+  // (the browser's find opens it too).
+  const unfold = () => {
+    const btn = document.querySelector("#unfold"), older = document.querySelector("#activity details");
+    if (!btn || !older) return;
+    const label = () => {
+      btn.textContent = older.open ? "latest only" : "all activity";
+      btn.setAttribute("aria-expanded", String(older.open));
+    };
+    btn.hidden = false;
+    btn.onclick = () => { older.open = !older.open; };
+    older.ontoggle = label;
+    label();
+  };
+  document.documentElement.classList.add("js");
+  unfold();
   const keys = () => new Set([...document.querySelectorAll(".act li[data-key]")].map((el) => el.dataset.key));
   let busy = false;
   async function refresh() {
@@ -335,8 +373,10 @@ table.t td.m { display: none; }
       if (!r.ok) return;
       const doc = new DOMParser().parseFromString(await r.text(), "text/html");
       const seen = keys();
-      const meta = document.querySelector("header .meta"), nmeta = doc.querySelector("header .meta");
-      if (meta && nmeta && norm(meta) !== norm(nmeta)) meta.replaceWith(nmeta);
+      for (const part of ["header .nav", "header .meta"]) {
+        const o = document.querySelector(part), n = doc.querySelector(part);
+        if (o && n && norm(o) !== norm(n)) o.replaceWith(n);
+      }
       const a = document.querySelector("main"), b = doc.querySelector("main");
       if (!a || !b) return;
       const older = b.querySelector("#activity details");
@@ -354,6 +394,7 @@ table.t td.m { display: none; }
       document.querySelectorAll(".act li[data-key]").forEach((li) => {
         if (seen.size && !seen.has(li.dataset.key)) li.classList.add("fresh");
       });
+      unfold();
       document.title = doc.title;
       tick();
     } catch (e) {

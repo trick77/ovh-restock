@@ -13,7 +13,7 @@ import (
 // maxActivity is how many entries the page's Activity log has, openActivity how many show before it is unfolded.
 const (
 	maxActivity  = 40
-	openActivity = 10
+	openActivity = 6
 )
 
 // activityRow is one line of the Activity log: a server coming in or going out (all its DCs of one poll in one
