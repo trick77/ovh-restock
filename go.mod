@@ -4,8 +4,8 @@ go 1.27.2
 
 require (
 	github.com/ncruces/go-sqlite3 v0.39.0
-	github.com/trick77/ship/kit v0.27.0
-	github.com/trick77/toolkit v0.19.1
+	github.com/trick77/ship/kit v0.28.3
+	github.com/trick77/toolkit v0.22.2
 )
 
 require (
