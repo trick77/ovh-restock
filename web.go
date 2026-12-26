@@ -25,6 +25,12 @@ import (
 //go:embed page.html
 var pageHTML string
 
+// pageVersion tells an open tab that its style, script or header is of another build: it reloads then.
+var pageVersion = func() string {
+	h := sha256.Sum256([]byte(pageHTML))
+	return hex.EncodeToString(h[:5])
+}()
+
 // iconSVG is the app icon (server rack on trakk's chip, user); iconVersion goes into its URL, it
 // is cached for a year like the fonts.
 //
@@ -89,12 +95,14 @@ const (
 type pageData struct {
 	View        string // the rest of the data is filled for this view only, but for the header, alerts and footer
 	Title       string
+	PageVersion string
 	FontVersion string
 	IconVersion string
 	PolledAt    time.Time
 	PollErr     string
 	CatalogAt   time.Time
 	CatErr      string
+	Ready       bool // a poll and a catalog are in: before that an empty view would be a guess
 	Interval    string
 	Datacenters []string
 	DCLabels    []cell // the table headers: short name, full name as tooltip
@@ -233,12 +241,13 @@ func (w *watcher) servePage(rw http.ResponseWriter, r *http.Request, view string
 	w.mu.Lock()
 	vs, state := w.variants, w.state
 	d := pageData{
-		View: view, FontVersion: fontVersion, IconVersion: iconVersion,
+		View: view, PageVersion: pageVersion, FontVersion: fontVersion, IconVersion: iconVersion,
 		PolledAt: w.polledAt, PollErr: w.pollErr, CatalogAt: w.catalogAt, CatErr: w.catErr,
 		Interval:    short(time.Duration(w.cfg.Interval)),
 		Datacenters: w.cfg.Datacenters, Channels: w.channels.Labels(), ChannelsOff: w.off,
 	}
 	w.mu.Unlock()
+	d.Ready = !d.PolledAt.IsZero() && !d.CatalogAt.IsZero()
 	for _, dc := range d.Datacenters {
 		d.DCLabels = append(d.DCLabels, cell{Text: shortDC(dc), Title: dc})
 	}
@@ -266,6 +275,9 @@ func (w *watcher) servePage(rw http.ResponseWriter, r *http.Request, view string
 		d.Title += fmt.Sprintf("%s%d in stock", sep, d.InStockN)
 	}
 
+	if !d.Ready {
+		d.Headline = newHeadline(nil, 0, false, state, now) // the other views say it is waiting in the same words
+	}
 	switch view {
 	case viewOverview:
 		d.InStock = d.inStock(scope, near, state, now)
@@ -273,7 +285,7 @@ func (w *watcher) servePage(rw http.ResponseWriter, r *http.Request, view string
 		if len(d.Activity) > openActivity {
 			d.Activity, d.Older = d.Activity[:openActivity], d.Activity[openActivity:]
 		}
-		d.Headline = newHeadline(wanted, d.InStockN, !d.PolledAt.IsZero() && !d.CatalogAt.IsZero(), state, now)
+		d.Headline = newHeadline(wanted, d.InStockN, d.Ready, state, now)
 	case viewHistory:
 		d.Days = histDays(rw, r)
 		window := time.Duration(d.Days) * 24 * time.Hour
