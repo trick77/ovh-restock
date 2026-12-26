@@ -20,6 +20,19 @@ func wantedSection(body string) string {
 	return s
 }
 
+// nav is the page's menu.
+func nav(body string) string {
+	_, s, _ := strings.Cut(body, "<nav")
+	s, _, _ = strings.Cut(s, "</nav>")
+	return s
+}
+
+func request(w *watcher, path string) (int, string) {
+	rec := httptest.NewRecorder()
+	w.routes().ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+	return rec.Code, rec.Body.String()
+}
+
 func TestPage(t *testing.T) {
 	ch, err := notify.NewChannels([]string{"ntfy://user:s3cret@ntfy.example.com/topic"})
 	if err != nil {
@@ -51,12 +64,12 @@ func TestPage(t *testing.T) {
 		Items: watch.Items(vs, []watch.Pair{{FQN: ks2.FQN, DC: "gra"}})})
 	w := &watcher{cfg: cfg, channels: ch, off: []string{"smtp"}, variants: vs, polledAt: now, catalogAt: now, state: s}
 	get := func(path string) string {
-		rec := httptest.NewRecorder()
-		w.routes().ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
-		if rec.Code != 200 {
-			t.Fatalf("%s: %d", path, rec.Code)
+		t.Helper()
+		code, body := request(w, path)
+		if code != 200 {
+			t.Fatalf("%s: %d", path, code)
 		}
-		return rec.Body.String()
+		return body
 	}
 	body := get("/")
 	for _, want := range []string{"<title>OVH restock" + sep + "1 in stock</title>", "KS-2", "26.99", "8C/16T",
@@ -71,18 +84,29 @@ func TestPage(t *testing.T) {
 	if strings.Contains(body, "s3cret") || strings.Contains(body, "ntfy.example.com") {
 		t.Error("page leaks the notify URL")
 	}
-	if !strings.Contains(body, `<a href="?days=7">7 days</a><b>30 days</b>`) {
+	if !strings.Contains(get("/history"), `<a href="?days=7">7 days</a><b>30 days</b>`) {
 		t.Error("30 days not the default, or not after 7")
 	}
-	if week := get("/?days=7"); !strings.Contains(week, "Last 7 days") ||
-		!strings.Contains(week, `<b>7 days</b><a href="?days=30">30 days</a>`) {
-		t.Error("?days=7 not the 7-day view")
-	}
-	if !strings.Contains(get("/?all=1"), "KS-GONE") {
-		t.Error("?all=1 lacks the sold-out variant")
+	if !strings.Contains(get("/catalog"), "KS-GONE") {
+		t.Error("/catalog lacks the sold-out variant")
 	}
 
+	// The range picked stays for the next visit.
 	rec := httptest.NewRecorder()
+	w.routes().ServeHTTP(rec, httptest.NewRequest("GET", "/history?days=7", nil))
+	again := httptest.NewRequest("GET", "/history", nil)
+	for _, c := range rec.Result().Cookies() {
+		again.AddCookie(c)
+	}
+	next := httptest.NewRecorder()
+	w.routes().ServeHTTP(next, again)
+	for path, week := range map[string]string{"/history?days=7": rec.Body.String(), "/history with the cookie": next.Body.String()} {
+		if !strings.Contains(week, "Last 7 days") || !strings.Contains(week, `<b>7 days</b><a href="?days=30">30 days</a>`) {
+			t.Errorf("%s: not the 7-day view", path)
+		}
+	}
+
+	rec = httptest.NewRecorder()
 	w.routes().ServeHTTP(rec, httptest.NewRequest("GET", "/icon.svg", nil))
 	if rec.Code != 200 || !strings.Contains(rec.Header().Get("Cache-Control"), "immutable") {
 		t.Errorf("icon: %d %q", rec.Code, rec.Header())
@@ -102,18 +126,109 @@ func TestPageNear(t *testing.T) {
 	w := &watcher{cfg: watch.Config{Datacenters: []string{"gra"}, Interval: watch.Duration(2 * time.Minute),
 		Want: []watch.Want{{Name: "cheap", PriceMax: 30}}}, variants: vs, polledAt: now, catalogAt: now,
 		state: watch.State{}.Observe(vs, now, 2*time.Minute)}
-	rec := httptest.NewRecorder()
-	w.routes().ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
-	body := rec.Body.String()
-	if !strings.Contains(body, "<title>OVH restock"+sep+"1 in stock</title>") {
-		t.Error("the just-above one is counted in the title")
+	for _, path := range []string{"/", "/history", "/wishes", "/catalog"} {
+		_, body := request(w, path)
+		if !strings.Contains(body, "<title>OVH restock"+sep+"1 in stock</title>") {
+			t.Errorf("%s: title not 1 in stock", path)
+		}
+		if !strings.Contains(nav(body), `>Overview<span title="1 wanted in stock">1</span></a>`) {
+			t.Errorf("%s: menu count not 1: %s", path, nav(body))
+		}
 	}
+	_, body := request(w, "/")
 	s := wantedSection(body)
 	if wi, ni := strings.Index(s, "KS-WANT"), strings.Index(s, "KS-NEAR"); wi < 0 || ni < wi {
 		t.Errorf("KS-NEAR not under KS-WANT (%d, %d)", wi, ni)
 	}
 	if !strings.Contains(s, "just above: &#43;1.99 € over 30") || strings.Contains(s, "KS-GONE") {
 		t.Error("wrong rows in the wanted section")
+	}
+	w.variants = []watch.Variant{near, gone}
+	if _, body := request(w, "/"); !strings.Contains(nav(body), ">Overview</a>") {
+		t.Errorf("a count without wanted stock: %s", nav(body))
+	}
+}
+
+func TestPageViews(t *testing.T) {
+	// KS-NEW, listed two hours ago just above the wish, gives the wishes their Almost; KS-4's cut the price table.
+	now := time.Now()
+	w := eveningWatcher(now)
+	ks4 := w.variants[0]
+	near := ks4
+	near.FQN, near.Name, near.Rent = "near", "KS-NEW", 31.99
+	old := ks4
+	old.Rent = 18.99
+	w.variants = []watch.Variant{ks4, near}
+	w.state = w.state.ObservePrices([]watch.Variant{old}, now.AddDate(0, 0, -10)).ObservePrices(w.variants, now.Add(-2*time.Hour))
+
+	views := []struct {
+		path, entry string
+		sections    []string
+	}{
+		{"/", `<a href="./" aria-current="page">Overview`, []string{`<div class="now">`, "<h2>Activity</h2>"}},
+		{"/history", `<a href="history" aria-current="page">History`, []string{"<h2>History</h2>"}},
+		{"/wishes", `<a href="wishes" aria-current="page">Wishes`, []string{"<h2>Wishes</h2>", "<h2>Almost</h2>"}},
+		{"/catalog", `<a href="catalog" aria-current="page">Catalog`, []string{"<h2>Price changes</h2>", "<h2>All 2 variants</h2>"}},
+	}
+	for _, v := range views {
+		t.Run(v.path, func(t *testing.T) {
+			code, body := request(w, v.path)
+			if code != 200 {
+				t.Fatalf("status %d", code)
+			}
+			if !strings.Contains(nav(body), v.entry) || strings.Count(body, `aria-current="page"`) != 1 {
+				t.Errorf("menu marks the wrong entry: %s", nav(body))
+			}
+			for _, o := range views {
+				for _, s := range o.sections {
+					if got, want := strings.Contains(body, s), o.path == v.path; got != want {
+						t.Errorf("%s there: %v, want %v", s, got, want)
+					}
+				}
+			}
+			if strings.Contains(body, "ZgotmplZ") { // html/template refused a value
+				t.Error("has ZgotmplZ")
+			}
+		})
+	}
+	// In stock its table is on the overview only.
+	ks4.Stock = map[string]string{"gra": "1H-low"}
+	w.variants = []watch.Variant{ks4, near}
+	for _, v := range views {
+		if _, body := request(w, v.path); strings.Contains(body, `id="stock"`) != (v.path == "/") {
+			t.Errorf("%s: stock table there: %v", v.path, v.path != "/")
+		}
+	}
+	if code, _ := request(w, "/nope"); code != 404 {
+		t.Errorf("/nope: %d", code)
+	}
+}
+
+func TestPagePriceChanges(t *testing.T) {
+	now := time.Now()
+	const changes = maxPriceChanges + 3
+	v := watch.Variant{FQN: "x", PlanCode: "x", Name: "KS-X", RAM: 16, Priced: true}
+	var s watch.State
+	for i := range changes + 1 {
+		v.Rent = 10 + float64(i)
+		s = s.ObservePrices([]watch.Variant{v}, now.Add(time.Duration(i-changes-1)*time.Hour))
+	}
+	w := &watcher{cfg: watch.Config{Interval: watch.Duration(2 * time.Minute)}, variants: []watch.Variant{v},
+		polledAt: now, catalogAt: now, state: s}
+	for _, tc := range []struct {
+		path string
+		rows int
+		link bool
+	}{{"/catalog", maxPriceChanges, true}, {"/catalog?all=1", changes, false}} {
+		_, body := request(w, tc.path)
+		_, prices, _ := strings.Cut(body, "<h2>Price changes</h2>")
+		prices, _, _ = strings.Cut(prices, "</section>")
+		if n := strings.Count(prices, `<span class="old">`); n != tc.rows {
+			t.Errorf("%s: %d price changes, want %d", tc.path, n, tc.rows)
+		}
+		if got := strings.Contains(prices, `href="?all=1">all price changes</a>`); got != tc.link {
+			t.Errorf("%s: link to all there: %v", tc.path, got)
+		}
 	}
 }
 
@@ -332,9 +447,7 @@ func TestPageHistory(t *testing.T) {
 	never := w.variants[0]
 	never.FQN, never.Name = "never", "KS-NEVER"
 	w.variants = append(w.variants, never)
-	rec := httptest.NewRecorder()
-	w.routes().ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
-	body := rec.Body.String()
+	_, body := request(w, "/history")
 	_, hist, _ := strings.Cut(body, "<h2>History</h2>")
 	hist, _, _ = strings.Cut(hist, "</section>")
 	for _, want := range []string{"<span>18 restocks in 30 days</span>", `<span title="15m–15m">stays 15m (median)</span>`,
@@ -344,9 +457,10 @@ func TestPageHistory(t *testing.T) {
 		}
 	}
 	// 18 stays are 36 entries: the newest open, the others folded.
-	open, older, _ := strings.Cut(body, "<details>")
-	if n, m := strings.Count(open, "<li data-key"), strings.Count(older, "<li data-key"); n != openActivity || n+m != 36 ||
-		!strings.Contains(older, "<summary>26 older</summary>") {
+	_, overview := request(w, "/")
+	open, older, _ := strings.Cut(overview, "<details>")
+	if n, m := strings.Count(open, "<li data-key"), strings.Count(older, "<li data-key"); n != 6 || n+m != 36 ||
+		!strings.Contains(older, "<summary>30 older</summary>") || !strings.Contains(open, `id="unfold"`) {
 		t.Errorf("activity: %d open, %d folded", n, m)
 	}
 	if n := strings.Count(hist, `class="hv"`); n != 1 {
@@ -354,6 +468,6 @@ func TestPageHistory(t *testing.T) {
 	}
 	// ZgotmplZ: html/template refused a value, here one in a style attribute.
 	if strings.Contains(body, "ZgotmplZ") {
-		t.Error("/ has ZgotmplZ")
+		t.Error("/history has ZgotmplZ")
 	}
 }

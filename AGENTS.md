@@ -36,8 +36,10 @@ migrate). Page: `html/template` + one inline script, no framework: SSE live swap
 - Style: ../trakk's Warm Editorial dark (user). Pills = states/DCs; product code muted mono, no pill; code + cores on
   a cell's 2nd line; cart after the name (phone: right edge), only when orderable, none in Activity; app icon on
   trakk's chip. Activity = stock log + pushes + digests, one line each (all user).
-- Page order = urgency: in stock, activity, history, wishes. Sold out is grey, not red: normal state, red hid the
-  restocks. No stat tiles: they repeated the table (mock approved by user, 2026-12).
+- Top menu, not one long page (user: too much vertically), like ../radar's. Views Overview, History, Wishes, Catalog on
+  real paths, all of one depth: URLs are relative, a proxy may serve the page under a sub-path. Overview = stock +
+  latest activity. Count only for stock (mock chosen by user, 2026-12). Sold out is grey, not red: normal state, red
+  hid the restocks. No stat tiles: they repeated the table (mock approved by user, 2026-12).
 
 ## Storage (why)
 

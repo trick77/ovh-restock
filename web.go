@@ -78,7 +78,16 @@ const (
 	maxPriceChanges = 20
 )
 
+// The page's views, one per menu entry.
+const (
+	viewOverview = "overview"
+	viewHistory  = "history"
+	viewWishes   = "wishes"
+	viewCatalog  = "catalog"
+)
+
 type pageData struct {
+	View        string // the rest of the data is filled for this view only, but for the header, alerts and footer
 	Title       string
 	FontVersion string
 	IconVersion string
@@ -87,7 +96,6 @@ type pageData struct {
 	CatalogAt   time.Time
 	CatErr      string
 	Interval    string
-	ShowAll     bool
 	Datacenters []string
 	DCLabels    []cell // the table headers: short name, full name as tooltip
 	Channels    []string
@@ -97,10 +105,9 @@ type pageData struct {
 	Ref         *ovh.CPUInfo
 	Headline    headline
 	Wants       []wantRow
-	Wanted      []row
-	InStock     []row // Wanted, then the just-above ones in stock: muted, never counted (never pushed either)
+	InStockN    int   // wanted variants in stock: the menu's count and the title's
+	InStock     []row // the wanted ones, then the just-above ones: muted, never counted (never pushed either)
 	All         []row
-	AllCount    int
 	History     []histVariant
 	HistW       int // the history's x axis, in minutes
 	Days        int // 30 or 7 (?days=, remembered in a cookie)
@@ -108,7 +115,7 @@ type pageData struct {
 	Almost      []almostRow
 	Ticks       []axisTick
 	Activity    []activityRow
-	Older       []activityRow // the rest of the log, folded: the history below must stay in reach
+	Older       []activityRow // the rest of the log, folded: the overview fits a screen
 	Prices      []priceRow
 	MorePrices  bool
 }
@@ -189,7 +196,11 @@ type priceRow struct {
 
 func (w *watcher) routes() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", w.page)
+	// All at one depth: the page's relative URLs then hold under a proxy's sub-path too.
+	mux.HandleFunc("GET /{$}", w.page(viewOverview))
+	mux.HandleFunc("GET /history", w.page(viewHistory))
+	mux.HandleFunc("GET /wishes", w.page(viewWishes))
+	mux.HandleFunc("GET /catalog", w.page(viewCatalog))
 	mux.HandleFunc("GET /fonts/{name}", serveFont)
 	if w.hub != nil {
 		mux.HandleFunc("GET /events", w.events)
@@ -214,19 +225,20 @@ func serveFont(rw http.ResponseWriter, r *http.Request) {
 	_, _ = rw.Write(b)
 }
 
-func (w *watcher) page(rw http.ResponseWriter, r *http.Request) {
+func (w *watcher) page(view string) http.HandlerFunc {
+	return func(rw http.ResponseWriter, r *http.Request) { w.servePage(rw, r, view) }
+}
+
+func (w *watcher) servePage(rw http.ResponseWriter, r *http.Request, view string) {
 	w.mu.Lock()
 	vs, state := w.variants, w.state
 	d := pageData{
-		FontVersion: fontVersion, IconVersion: iconVersion,
+		View: view, FontVersion: fontVersion, IconVersion: iconVersion,
 		PolledAt: w.polledAt, PollErr: w.pollErr, CatalogAt: w.catalogAt, CatErr: w.catErr,
 		Interval:    short(time.Duration(w.cfg.Interval)),
-		ShowAll:     r.URL.Query().Get("all") == "1",
 		Datacenters: w.cfg.Datacenters, Channels: w.channels.Labels(), ChannelsOff: w.off,
-		AllCount: len(vs),
 	}
 	w.mu.Unlock()
-	d.Days = histDays(rw, r)
 	for _, dc := range d.Datacenters {
 		d.DCLabels = append(d.DCLabels, cell{Text: shortDC(dc), Title: dc})
 	}
@@ -239,35 +251,72 @@ func (w *watcher) page(rw http.ResponseWriter, r *http.Request) {
 	// scope: wanted or just above a wish; near: the rule each just-above one misses, by FQN.
 	var wanted, scope []watch.Variant
 	near := map[string]string{}
-	var above []row
 	for _, v := range vs {
 		if w.cfg.Wanted(v) {
 			wanted, scope = append(wanted, v), append(scope, v)
 			if len(v.InStock()) > 0 {
-				d.Wanted = append(d.Wanted, d.row(v, state, now))
+				d.InStockN++
 			}
-			continue
-		}
-		why, ok := w.cfg.NearMiss(v)
-		if !ok {
-			continue
-		}
-		scope, near[v.FQN] = append(scope, v), why
-		if len(v.InStock()) > 0 {
-			r := d.row(v, state, now)
-			r.Near = why
-			above = append(above, r)
+		} else if why, ok := w.cfg.NearMiss(v); ok {
+			scope, near[v.FQN] = append(scope, v), why
 		}
 	}
-	d.InStock = append(slices.Clip(d.Wanted), above...)
-	if d.ShowAll {
+	d.Title = "OVH restock"
+	if d.InStockN > 0 {
+		d.Title += fmt.Sprintf("%s%d in stock", sep, d.InStockN)
+	}
+
+	switch view {
+	case viewOverview:
+		d.InStock = d.inStock(scope, near, state, now)
+		d.Activity = activity(scope, state.Changes(inScope(scope)), w.cfg, state, now)
+		if len(d.Activity) > openActivity {
+			d.Activity, d.Older = d.Activity[:openActivity], d.Activity[openActivity:]
+		}
+		d.Headline = newHeadline(wanted, d.InStockN, !d.PolledAt.IsZero() && !d.CatalogAt.IsZero(), state, now)
+	case viewHistory:
+		d.Days = histDays(rw, r)
+		window := time.Duration(d.Days) * 24 * time.Hour
+		d.History, d.Quiet, d.Ticks, d.HistW = history(scope, near, state, now, window)
+	case viewWishes:
+		d.Wants = wantRows(w.cfg.Want, vs, !d.CatalogAt.IsZero(), state, now)
+		d.Almost = d.almost(scope, near, state, now)
+	case viewCatalog:
+		d.Prices, d.MorePrices = priceChanges(vs, w.cfg, state, r.URL.Query().Get("all") == "1")
 		for _, v := range vs {
 			d.All = append(d.All, d.row(v, state, now))
 		}
 	}
-	for i, want := range w.cfg.Want {
+	rw.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := page.Execute(rw, &d); err != nil {
+		slog.Warn("page not rendered", logging.Err(err))
+	}
+}
+
+// inStock are scope's rows with stock: the wanted ones, then the just-above ones with the rule each misses.
+func (d *pageData) inStock(scope []watch.Variant, near map[string]string, s watch.State, now time.Time) []row {
+	var wanted, above []row
+	for _, v := range scope {
+		if len(v.InStock()) == 0 {
+			continue
+		}
+		r := d.row(v, s, now)
+		if why, ok := near[v.FQN]; ok {
+			r.Near = why
+			above = append(above, r)
+			continue
+		}
+		wanted = append(wanted, r)
+	}
+	return append(wanted, above...)
+}
+
+// wantRows are the wishes with their counts among vs. named: the catalog is in, and with it the product names.
+func wantRows(wants []watch.Want, vs []watch.Variant, named bool, s watch.State, now time.Time) []wantRow {
+	var out []wantRow
+	for i, want := range wants {
 		var unknown []string
-		if !d.CatalogAt.IsZero() { // names come with the catalog
+		if named {
 			unknown = want.UnknownPlans(vs)
 		}
 		wr := wantRow{Label: want.Label(i), Rule: rule(want, unknown)}
@@ -283,27 +332,10 @@ func (w *watcher) page(rw http.ResponseWriter, r *http.Request) {
 				wr.Near++
 			}
 		}
-		wr.Last = lastCell(matched, state, now)
-		d.Wants = append(d.Wants, wr)
+		wr.Last = lastCell(matched, s, now)
+		out = append(out, wr)
 	}
-	window := time.Duration(d.Days) * 24 * time.Hour
-	d.History, d.Quiet, d.Ticks, d.HistW = history(scope, near, state, now, window)
-	d.Almost = d.almost(scope, near, state, now)
-	d.Activity = activity(scope, state.Changes(inScope(scope)), w.cfg, state, now)
-	if len(d.Activity) > openActivity {
-		d.Activity, d.Older = d.Activity[:openActivity], d.Activity[openActivity:]
-	}
-	d.Prices, d.MorePrices = priceChanges(vs, w.cfg, state, d.ShowAll)
-	d.Headline = newHeadline(wanted, len(d.Wanted), !d.PolledAt.IsZero() && !d.CatalogAt.IsZero(), state, now)
-
-	d.Title = "OVH restock"
-	if n := len(d.Wanted); n > 0 {
-		d.Title += fmt.Sprintf("%s%d in stock", sep, n)
-	}
-	rw.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := page.Execute(rw, &d); err != nil {
-		slog.Warn("page not rendered", logging.Err(err))
-	}
+	return out
 }
 
 // histDays is the history's range, 30 or 7 days: ?days= picks it and a cookie keeps it for the next visit.
