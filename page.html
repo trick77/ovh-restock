@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-v="{{.PageVersion}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -263,7 +263,7 @@ table.t td.m { display: none; }
 {{else if eq .View "history"}}
 <div class="h2"><h2>History</h2><p>Last {{.Days}} days, wanted and just above.</p><span class="more seg">{{if eq .Days 30}}<a href="?days=7">7 days</a><b>30 days</b>{{else}}<b>7 days</b><a href="?days=30">30 days</a>{{end}}</span></div>
 <section class="panel hist">
-  <div class="legend"><span><i class="h-in"></i>Orderable 1H</span><span><i class="h-slow"></i>Orderable 72H</span><span><i class="h-out"></i>Sold out</span><span><i class="nodata"></i>No data</span></div>
+{{if not .Ready}}{{template "waiting" .}}{{else}}  <div class="legend"><span><i class="h-in"></i>Orderable 1H</span><span><i class="h-slow"></i>Orderable 72H</span><span><i class="h-out"></i>Sold out</span><span><i class="nodata"></i>No data</span></div>
 {{if .History}}  <div class="axis"><b></b><div>{{range .Ticks}}<span{{if .End}} class="end"{{end}} style="left:{{pos .X $.HistW}}%">{{.Text}}</span>{{end}}</div></div>
 {{end}}{{range .History}}  <div class="hv"><h3>{{.Name}}{{if .Code}}<span class="code">{{.Code}}</span>{{end}}<span class="desc">{{.Desc}}</span>{{if .Near}}<span class="near">just above: {{.Near}}</span>{{end}}{{if .Was.Text}}<span class="was">{{.Was.Text}}</span>{{end}}</h3>
   <div class="facts">{{range .Facts}}<span{{if .Title}} title="{{.Title}}"{{end}}>{{.Text}}</span>{{end}}</div>
@@ -272,11 +272,11 @@ table.t td.m { display: none; }
 {{else}}  <div class="quiet">No wanted variant was in stock in the last {{.Days}} days{{if .Since}} (tracking since {{abs .Since}}){{end}}.</div>
 {{end}}
 {{if and .History .Quiet}}  <div class="quiet">{{len .Quiet}} more servers without stock in {{.Days}} days: {{range $i, $q := .Quiet}}{{if lt $i 12}}{{if $i}}, {{end}}{{$q}}{{end}}{{end}}{{if gt (len .Quiet) 12}} …{{end}}</div>{{end}}
-</section>
+{{end}}</section>
 {{else if eq .View "wishes"}}
 <div class="h2"><h2>Wishes</h2><p>What config.json asks for, and what just misses it.</p></div>
-<section class="panel scroll">
-<table class="t">
+<section class="panel {{if .Ready}}scroll{{else}}hist{{end}}">
+{{if not .Ready}}{{template "waiting" .}}{{else}}<table class="t">
 <tr><th>Wish</th><th>Rule</th><th class="num">Variants</th><th class="num" title="Misses one rule narrowly: price ≤ +10 %, RAM one step, disk ≤ 10 % short. Tracked like wanted ones, never pushed.">Just above</th><th class="num">In stock</th><th>Last in stock</th></tr>
 {{range .Wants}}<tr>
   <td class="name">{{.Label}}</td><td class="rule"><span class="pills">{{range .Rule}}<span class="{{.Class}}"{{if .Title}} title="{{.Title}}"{{end}}>{{.Text}}</span>{{end}}</span></td>
@@ -286,9 +286,9 @@ table.t td.m { display: none; }
   <td{{if .Last.Class}} class="{{.Last.Class}}"{{end}}{{if .Last.Title}} title="{{.Last.Title}}"{{end}}>{{.Last.Text}}</td>
 </tr>
 {{end}}</table>
-</section>
+{{end}}</section>
 
-<div>{{if .Almost}}
+<div>{{if and .Ready .Almost}}
 <div class="h2"><h2>Almost</h2><p>New this week, just above a wish.</p></div>
 <section class="panel scroll">
 <table class="t">
@@ -306,7 +306,7 @@ table.t td.m { display: none; }
 </section>
 {{end}}</div>
 {{else if eq .View "catalog"}}
-<div>{{if .Prices}}
+<div>{{if and .Ready .Prices}}
 <div class="h2"><h2>Price changes</h2><p>Catalog prices, net of VAT. Wanted variants first.</p>{{if .MorePrices}}<a class="more" href="?all=1">all price changes</a>{{end}}</div>
 <section class="panel scroll">
 <table class="t">
@@ -318,8 +318,8 @@ table.t td.m { display: none; }
 </section>
 {{end}}</div>
 
-<div class="h2"><h2>All {{len .All}} variants</h2><p>Every configuration listed in these datacenters.</p></div>
-<section class="panel scroll">{{template "rows" (rowsOf .All $)}}</section>
+<div class="h2"><h2>All {{if .Ready}}{{len .All}} {{end}}variants</h2><p>Every configuration listed in these datacenters.</p></div>
+<section class="panel {{if .Ready}}scroll{{else}}hist{{end}}">{{if .Ready}}{{template "rows" (rowsOf .All $)}}{{else}}{{template "waiting" .}}{{end}}</section>
 {{end}}
 <div class="foot">{{if .Since}}Tracking since {{abs .Since}}. {{end}}Prices from the FR catalog, net of VAT.{{if .Ref}} CPU figures: PassMark.{{end}} <a href="https://github.com/trick77/ovh-restock">Source on GitHub</a>.</div>
 </main>
@@ -372,6 +372,9 @@ table.t td.m { display: none; }
       const r = await fetch(location.href, { cache: "no-store" });
       if (!r.ok) return;
       const doc = new DOMParser().parseFromString(await r.text(), "text/html");
+      // Another build's page: the swap takes only the nav, .meta and main's children, new CSS, script or header
+      // markup would never arrive in an open tab.
+      if (doc.documentElement.dataset.v !== document.documentElement.dataset.v) { location.reload(); return; }
       const seen = keys();
       for (const part of ["header .nav", "header .meta"]) {
         const o = document.querySelector(part), n = doc.querySelector(part);
@@ -420,11 +423,16 @@ table.t td.m { display: none; }
     else { connect(); refresh(); }
   });
   if (!document.hidden) connect();
+  // The views are real navigations: Back may show the HTML of an earlier poll, from the HTTP cache (the script runs
+  // anew) or the bfcache (it goes on where it was), and the next poll is minutes away.
+  if (performance.getEntriesByType("navigation")[0]?.type === "back_forward") refresh();
+  addEventListener("pageshow", (e) => { if (e.persisted) { tick(); refresh(); } });
   setInterval(tick, 30000);
 })();
 </script>
 </body>
 </html>
+{{define "waiting"}}<p class="note">{{.Headline.Title}}. {{.Headline.Rest}}</p>{{end}}
 {{define "order"}}<a class="ord" href="{{.}}" title="{{.}}" aria-label="order"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg></a>{{end}}
 {{define "server"}}<span class="srvname"><span class="name" title="{{.FQN}}">{{.Label}}</span>{{if not .Out}}{{template "order" .OrderURL}}{{end}}{{if .Near}}<span class="near" title="Misses one rule narrowly. Tracked like wanted ones, never pushed.">just above: {{.Near}}</span>{{end}}</span>{{with code .Name .PlanCode}}<span class="l2"><span class="code">{{.}}</span></span>{{end}}{{end}}
 {{define "actrow"}}  <li data-key="{{.At.Unix}}-{{.Kind}}-{{.FQN}}{{.Text}}"><div class="row"><span class="when" data-at="{{.At.Unix}}" title="{{abs .At}}">{{ago .At}}</span><span class="kind {{.Kind}}">{{.Kind}}</span>{{if .Text}}<span class="dig">{{.Text}}</span>{{else}}<span class="srv"><span class="name">{{.Name}}</span>{{if .Code}}<span class="code">{{.Code}}</span>{{end}}</span><span class="spec">{{.Spec}}</span><span class="pr">{{if .Old}}<span class="old">{{.Old}}</span><span class="{{.PriceClass}}">{{.Price}}</span>{{else}}{{.Price}}{{end}}</span>{{end}}<span class="dcs">{{range .DCs}}<span class="{{.Class}}" title="{{.Title}}">{{.Text}}</span>{{end}}{{if .After}}<span class="after">{{.After}}</span>{{end}}</span><span class="del">{{if .Delivery.Text}}<span class="{{.Delivery.Class}}"{{if .Delivery.Title}} title="{{.Delivery.Title}}"{{end}}>{{.Delivery.Text}}</span>{{end}}</span></div></li>

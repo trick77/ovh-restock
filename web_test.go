@@ -204,6 +204,49 @@ func TestPageViews(t *testing.T) {
 	}
 }
 
+// Every view carries the same version: an open tab reloads when it changes, not when it moves between views.
+func TestPageVersion(t *testing.T) {
+	w := eveningWatcher(time.Now())
+	for _, path := range []string{"/", "/history", "/wishes", "/catalog"} {
+		_, body := request(w, path)
+		_, v, _ := strings.Cut(body, `<html lang="en" data-v="`)
+		v, _, _ = strings.Cut(v, `"`)
+		if v == "" || v != pageVersion {
+			t.Errorf("%s: version %q, want %q", path, v, pageVersion)
+		}
+	}
+}
+
+// After a restart the state is there, the first poll and catalog are not: the views wait, they claim nothing.
+func TestPageNotReady(t *testing.T) {
+	ready := eveningWatcher(time.Now())
+	const waiting = "Waiting for OVH’s data. Stock and prices show after the first poll and catalog."
+	for _, tc := range []struct {
+		name string
+		w    *watcher
+	}{
+		{"no poll, no catalog", &watcher{cfg: ready.cfg, state: ready.state}},
+		{"no catalog", &watcher{cfg: ready.cfg, state: ready.state, variants: ready.variants, polledAt: ready.polledAt}},
+	} {
+		for _, path := range []string{"/history", "/wishes", "/catalog"} {
+			_, body := request(tc.w, path)
+			if strings.Count(body, waiting) != 1 {
+				t.Errorf("%s: %s lacks the waiting line", tc.name, path)
+			}
+			for _, claim := range []string{"No wanted variant was in stock", "No watched variant meets this wish", "All 0 variants", "<table"} {
+				if strings.Contains(body, claim) {
+					t.Errorf("%s: %s says %q", tc.name, path, claim)
+				}
+			}
+		}
+	}
+	for _, path := range []string{"/history", "/wishes", "/catalog"} {
+		if _, body := request(ready, path); strings.Contains(body, waiting) {
+			t.Errorf("%s still waits with a poll and a catalog in", path)
+		}
+	}
+}
+
 func TestPagePriceChanges(t *testing.T) {
 	now := time.Now()
 	const changes = maxPriceChanges + 3
