@@ -336,26 +336,33 @@ func Message(vs []Variant, fresh []Pair) (title, body string) {
 	if n != 1 {
 		title = fmt.Sprintf("OVH: %d servers in stock", n)
 	}
-	// Whole entries while they fit, room left for the "… and N more" line.
-	const more = len("\n\n… and 9999 more")
+	return title, Fit(entries, "\n\n", maxBody)
+}
+
+// Fit joins entries by sep: whole entries while they fit in limit characters, then "… and N more" for the rest. The
+// first entry is kept whatever its length.
+func Fit(entries []string, sep string, limit int) string {
+	n := len(entries)
+	more := len(sep + "… and 9999 more") // in bytes: never less than its characters
 	size, kept := 0, 0
 	for i, e := range entries {
 		add := utf8.RuneCountInString(e)
 		if i > 0 {
-			add += 2
+			add += utf8.RuneCountInString(sep)
 		}
-		limit := maxBody
+		room := limit
 		if i < n-1 {
-			limit -= more
+			room -= more
 		}
-		if kept > 0 && size+add > limit {
+		if kept > 0 && size+add > room {
 			break
 		}
 		size += add
 		kept++
 	}
+	out := strings.Join(entries[:kept], sep)
 	if kept < n {
-		entries = append(entries[:kept], fmt.Sprintf("… and %d more", n-kept))
+		out += sep + fmt.Sprintf("… and %d more", n-kept)
 	}
-	return title, strings.Join(entries, "\n\n")
+	return out
 }

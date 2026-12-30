@@ -232,6 +232,24 @@ func TestMessage(t *testing.T) {
 	}
 }
 
+func TestFit(t *testing.T) {
+	long := strings.Repeat("×", 30)
+	for _, c := range []struct {
+		name    string
+		entries []string
+		want    string
+	}{
+		{"none", nil, ""},
+		{"the last one needs no room for the rest", []string{"a", long[:len("×")*28]}, "a\n" + long[:len("×")*28]},
+		{"one dropped", []string{"a", "b", long}, "a\nb\n… and 1 more"},
+		{"first one too long", []string{long + long, "b"}, long + long + "\n… and 1 more"},
+	} {
+		if got := Fit(c.entries, "\n", 30); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
 func TestJustListed(t *testing.T) {
 	since := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	now := since.AddDate(0, 0, 6)

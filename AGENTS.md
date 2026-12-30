@@ -1,6 +1,6 @@
 # AGENTS.md
 
-OVH dedicated server stock watcher. Go, stdlib + `trick77/toolkit` (notify, llmwire), SQLite (ncruces, kit
+OVH dedicated server stock watcher. Go, stdlib + `trick77/toolkit` (notify), SQLite (ncruces, kit
 migrate). Page: `html/template` + one inline script, no framework: SSE live swap (user: the 60 s reload jumped).
 
 ## OVH API facts (measured 2026-11)
@@ -48,15 +48,15 @@ migrate). Page: `html/template` + one inline script, no framework: SSE live swap
 - ≤ 0.3 JSON imported once (`internal/store/legacy.go`); drop it once prod ran 0.4. Variants with a span before
   `AllSince` were in scope then: tracked from `Since` (else their history reads as no data).
 
-## LLM (internal/predict, why)
+## Digest (internal/digest, why)
 
-- Only the Sunday digest + `-wish`; package name `predict` kept.
+- LLM removed 2026-12 (user): it only worded figures the code had counted, and the digest hung on a model + key. Now a
+  plain list on every install; `-wish` went with it.
 - Restock prediction removed 2026-12 (user: slots follow no deterministic pattern). Live after ~4 weeks: 24 history
   blocks, 0 LLM patterns, 18× "none found so far", "Next likely" tile never shown; 6 arithmetic tendencies, 2-4 h
   windows catching 1/3-2/3 of restocks, two at 17 % and 23 % chance of being random. Don't bring a forecast back: the
   page describes (restock count, median stay, last seen), it does not predict.
-- GLM 5.3 flash in prod (z.ai). Never a paid run without the user's yes per run.
-- "Almost" is arithmetic, no LLM. Digest figures checked against the data; one unknown number → plain list.
+- "Almost" is arithmetic.
 
 ## Push logic (why)
 
