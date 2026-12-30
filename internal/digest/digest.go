@@ -123,9 +123,16 @@ func stockedDCs(spans map[string][]watch.Span, from, to time.Time) []string {
 	return dcs
 }
 
-// Message is the digest's push: one line per server, price change and new server, whole lines up to maxDigest.
+// Message is the digest's push: one line per price change, new server and stocked server, whole lines up to maxDigest.
+// The stocked servers come last: a busy week's many would push the few others out.
 func Message(d Digest) (title, body string) {
 	var lines []string
+	for _, p := range d.Prices {
+		lines = append(lines, "Price: "+p)
+	}
+	for _, n := range d.New {
+		lines = append(lines, "New just above: "+n)
+	}
 	for _, s := range d.Servers {
 		l := fmt.Sprintf("%s %s, %s: %d restock window", s.Name, s.Config, s.Price, s.Windows)
 		if s.Windows != 1 {
@@ -141,12 +148,6 @@ func Message(d Digest) (title, body string) {
 			l += " (just above: " + s.Near + ")"
 		}
 		lines = append(lines, l)
-	}
-	for _, p := range d.Prices {
-		lines = append(lines, "Price: "+p)
-	}
-	for _, n := range d.New {
-		lines = append(lines, "New just above: "+n)
 	}
 	return "OVH week " + d.Week, watch.Fit(lines, "\n", maxDigest)
 }

@@ -170,22 +170,25 @@ func TestMessage(t *testing.T) {
 
 	title, body := Message(Build(st, vs, c, nowT, zurich))
 	want := strings.Join([]string{
+		"Price: KS-2 32 GB 2×450GB NVME: 20.99 → 18.99 €",
+		"New just above: KS-5 32 GB 2×2TB HDD, 32.00 € (+2.00 € over 30)",
 		"KS-2 32 GB 2×450GB NVME, 18.99 €: 2 restock windows, 20m–40m, gra, rbx",
 		"KS-3 32 GB 2×960GB SSD, 25.00 €: 2 restock windows, 30m, gra",
 		"KS-4 64 GB 2×960GB SSD, 31.50 €: 1 restock window, 30m, gra (just above: +1.50 € over 30)",
 		"KS-6 32 GB 2×2TB HDD, price unknown: 1 restock window, waw",
-		"Price: KS-2 32 GB 2×450GB NVME: 20.99 → 18.99 €",
-		"New just above: KS-5 32 GB 2×2TB HDD, 32.00 € (+2.00 € over 30)",
 	}, "\n")
 	if title != "OVH week 48" || body != want {
 		t.Errorf("%s\n%s\nwant\n%s", title, body, want)
 	}
 }
 
+// A digest too long loses servers from the end, never the price change or the new server.
 func TestMessageCut(t *testing.T) {
-	d := Digest{Week: "48"}
-	const n = 40
-	for i := range n {
+	d := Digest{Week: "48", Prices: []string{"KS-2 32 GB 2×450GB NVME: 20.99 → 18.99 €"},
+		New: []string{"KS-5 32 GB 2×2TB HDD, 32.00 € (+2.00 € over 30)"}}
+	all := []string{"Price: " + d.Prices[0], "New just above: " + d.New[0]}
+	for i := range 40 {
+		all = append(all, fmt.Sprintf("KS-%d 32 GB 2×450GB NVME, 18.99 €: 2 restock windows, 20m–40m, gra", i))
 		d.Servers = append(d.Servers, Server{Name: fmt.Sprintf("KS-%d", i), Config: "32 GB 2×450GB NVME", Price: "18.99 €",
 			Windows: 2, Stays: "20m–40m", DCs: []string{"gra"}})
 	}
@@ -195,12 +198,11 @@ func TestMessageCut(t *testing.T) {
 	}
 	lines := strings.Split(body, "\n")
 	kept := len(lines) - 1
-	if kept < 1 || lines[kept] != fmt.Sprintf("… and %d more", n-kept) {
+	// At least one server line stays next to the two others.
+	if kept < 3 || lines[kept] != fmt.Sprintf("… and %d more", len(all)-kept) {
 		t.Fatalf("%d lines, last %q", len(lines), lines[kept])
 	}
-	for i, l := range lines[:kept] {
-		if want := fmt.Sprintf("KS-%d 32 GB 2×450GB NVME, 18.99 €: 2 restock windows, 20m–40m, gra", i); l != want {
-			t.Errorf("line %q, want %q", l, want)
-		}
+	if !slices.Equal(lines[:kept], all[:kept]) {
+		t.Errorf("got\n%s\nwant\n%s", body, strings.Join(all[:kept], "\n"))
 	}
 }
