@@ -1,18 +1,18 @@
-package predict
+package digest
 
 import (
-	"context"
-	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/trick77/ovh-restock/internal/ovh"
 	"github.com/trick77/ovh-restock/internal/watch"
 )
 
-func TestDigestDue(t *testing.T) {
+func TestDue(t *testing.T) {
 	sun := time.Date(2026, 11, 29, 18, 0, 0, 0, zurich)
 	for _, tc := range []struct {
 		now, last time.Time
@@ -23,7 +23,7 @@ func TestDigestDue(t *testing.T) {
 		{sun.Add(3 * time.Hour), sun, false},                  // already sent
 		{sun.AddDate(0, 0, 2), sun.AddDate(0, 0, -7), true},   // missed while down: sent late
 	} {
-		if got := DigestDue(tc.now, tc.last, zurich); got != tc.due {
+		if got := Due(tc.now, tc.last, zurich); got != tc.due {
 			t.Errorf("now %s last %s: %v", tc.now.Format(time.DateTime), tc.last.Format(time.DateTime), got)
 		}
 	}
@@ -38,16 +38,13 @@ func digestFixture() (watch.State, []watch.Variant, watch.Config) {
 	return st, []watch.Variant{v}, watch.Config{Want: []watch.Want{{PriceMax: 30}}}
 }
 
-func TestBuildDigest(t *testing.T) {
+func TestBuild(t *testing.T) {
 	st, vs, c := digestFixture()
-	d := BuildDigest(st, vs, c, nowT, zurich)
+	d := Build(st, vs, c, nowT, zurich)
 	if d.Empty() || len(d.Servers) != 1 || d.Servers[0].Windows != 2 || len(d.Prices) != 1 {
 		t.Fatalf("digest %+v", d)
 	}
-	if !strings.Contains(Plain(d), "20.99 → 18.99") {
-		t.Errorf("plain %q", Plain(d))
-	}
-	if !BuildDigest(watch.State{}, nil, c, nowT, zurich).Empty() {
+	if !Build(watch.State{}, nil, c, nowT, zurich).Empty() {
 		t.Error("empty week not empty")
 	}
 }
@@ -65,22 +62,22 @@ func TestDigestWindows(t *testing.T) {
 	}{
 		{"two DCs overlapping", []watch.Span{{From: ago(90 * h), To: nowT}}, map[string][]watch.Span{
 			"rbx": {{From: ago(50 * h), To: ago(48 * h), Gone: ago(47 * h)}},
-			"gra": {{From: ago(48 * h), To: ago(46 * h), Gone: ago(45 * h)}}}, "5h–5h", []string{"gra", "rbx"}},
+			"gra": {{From: ago(48 * h), To: ago(46 * h), Gone: ago(45 * h)}}}, "5h", []string{"gra", "rbx"}},
 		{"across a polling pause", []watch.Span{{From: ago(90 * h), To: ago(40 * h)}, {From: ago(30 * h), To: nowT}},
 			map[string][]watch.Span{"gra": {{From: ago(50 * h), To: ago(40 * h)},
-				{From: ago(30 * h), To: ago(21 * h), Gone: ago(20 * h), Quiet: true}}}, "30h–30h", []string{"gra"}},
+				{From: ago(30 * h), To: ago(21 * h), Gone: ago(20 * h), Quiet: true}}}, "30h", []string{"gra"}},
 		{"began before the week, ended in it", []watch.Span{{From: ago(600 * h), To: nowT}},
-			map[string][]watch.Span{"gra": {{From: ago(200 * h), To: ago(101 * h), Gone: ago(100 * h)}}}, "4d–4d", []string{"gra"}},
+			map[string][]watch.Span{"gra": {{From: ago(200 * h), To: ago(101 * h), Gone: ago(100 * h)}}}, "4d", []string{"gra"}},
 		{"a DC gone before the week", []watch.Span{{From: ago(600 * h), To: nowT}}, map[string][]watch.Span{
 			"rbx": {{From: ago(480 * h), To: ago(433 * h), Gone: ago(432 * h)}},
-			"gra": {{From: ago(480 * h), To: ago(h), Gone: nowT}}}, "20d–20d", []string{"gra"}},
+			"gra": {{From: ago(480 * h), To: ago(h), Gone: nowT}}}, "20d", []string{"gra"}},
 		{"open since before the week, another DC came in it", []watch.Span{{From: ago(600 * h), To: nowT}},
 			map[string][]watch.Span{"gra": {{From: ago(300 * h), To: nowT}}, "rbx": {{From: ago(50 * h), To: nowT}}},
 			"", []string{"gra", "rbx"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			st := watch.State{PolledAt: nowT, Polled: tc.polled, Spans: map[string]map[string][]watch.Span{fqn: tc.spans}}
-			d := BuildDigest(st, vs, c, nowT, zurich)
+			d := Build(st, vs, c, nowT, zurich)
 			if len(d.Servers) != 1 {
 				t.Fatalf("servers %+v", d.Servers)
 			}
@@ -110,7 +107,7 @@ func TestDigestStayedInStock(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			st := watch.State{PolledAt: nowT, Polled: tc.polled,
 				Spans: map[string]map[string][]watch.Span{fqn: {"gra": tc.spans}}}
-			if d := BuildDigest(st, vs, c, nowT, zurich); !d.Empty() {
+			if d := Build(st, vs, c, nowT, zurich); !d.Empty() {
 				t.Errorf("digest %+v, want empty", d)
 			}
 		})
@@ -126,66 +123,84 @@ func TestDigestPriceWithoutStock(t *testing.T) {
 	// In stock before the week, not in it.
 	old := nowT.AddDate(0, 0, -10).UTC()
 	addSpan(&st, "y", "gra", watch.Span{From: old, To: old.Add(time.Hour), Gone: old.Add(time.Hour)})
-	d := BuildDigest(st, append(vs, quiet), c, nowT, zurich)
+	d := Build(st, append(vs, quiet), c, nowT, zurich)
 	if len(d.Servers) != 1 || d.Servers[0].Name != "KS-2" {
 		t.Errorf("servers %+v, want the one with a stock window", d.Servers)
 	}
-	if len(d.Prices) != 2 || !strings.HasPrefix(d.Prices[1], "KS-4") || !strings.HasSuffix(d.Prices[1], "27.99 → 24.99") {
+	if len(d.Prices) != 2 || !strings.HasPrefix(d.Prices[1], "KS-4") || !strings.HasSuffix(d.Prices[1], "27.99 → 24.99 €") {
 		t.Errorf("prices %q", d.Prices)
 	}
-	input, err := json.Marshal(d)
-	if err != nil {
-		t.Fatal(err)
+	if _, body := Message(d); !strings.Contains(body, "27.99 → 24.99 €") {
+		t.Errorf("body lacks the price change: %s", body)
 	}
-	for name, s := range map[string]string{"model input": string(input), "plain": Plain(d)} {
-		if !strings.Contains(s, "27.99 → 24.99") {
-			t.Errorf("%s lacks the price change: %s", name, s)
+}
+
+func TestMessage(t *testing.T) {
+	day := func(n int) time.Time { return nowT.AddDate(0, 0, -n).UTC() }
+	st := watch.State{Since: day(30), AllSince: day(30), PolledAt: nowT, Polled: []watch.Span{{From: day(30), To: nowT}}}
+	// stay adds a stretch in stock in dc from n days before nowT on; 0 minutes: still in stock.
+	stay := func(fqn, dc string, n, minutes int) {
+		sp := watch.Span{From: day(n), To: nowT}
+		if minutes > 0 {
+			sp.To = sp.From.Add(time.Duration(minutes) * time.Minute)
+			sp.Gone = sp.To
 		}
+		addSpan(&st, fqn, dc, sp)
+	}
+	server := func(name string, ram int, rent float64, d ovh.Disk) watch.Variant {
+		return watch.Variant{FQN: name, Name: name, RAM: ram, Disks: []ovh.Disk{d}, Rent: rent, Priced: rent > 0}
+	}
+	nvme := ovh.Disk{Count: 2, SizeGB: 450, Kind: "nvme"}
+	ssd := ovh.Disk{Count: 2, SizeGB: 960, Kind: "ssd"}
+	hdd := ovh.Disk{Count: 2, SizeGB: 2000, Kind: "hdd"}
+	vs := []watch.Variant{server("KS-2", 32, 18.99, nvme), server("KS-3", 32, 25, ssd), server("KS-4", 64, 31.50, ssd),
+		server("KS-5", 32, 32, hdd), server("KS-6", 32, 0, hdd)}
+	stay("KS-2", "gra", 6, 20)
+	stay("KS-2", "rbx", 1, 40)
+	stay("KS-3", "gra", 3, 30)
+	stay("KS-3", "gra", 2, 30)
+	stay("KS-4", "gra", 2, 30)
+	stay("KS-6", "waw", 1, 0)
+	st.Prices = map[string][]watch.Price{
+		"KS-2": {{At: day(20), Rent: 20.99}, {At: day(2), Rent: 18.99}},
+		"KS-5": {{At: day(3), Rent: 32}},
+	}
+	// The plan wish takes KS-6 without a price.
+	c := watch.Config{Want: []watch.Want{{PriceMax: 30}, {Plans: []string{"KS-6"}}}}
+
+	title, body := Message(Build(st, vs, c, nowT, zurich))
+	want := strings.Join([]string{
+		"KS-2 32 GB 2×450GB NVME, 18.99 €: 2 restock windows, 20m–40m, gra, rbx",
+		"KS-3 32 GB 2×960GB SSD, 25.00 €: 2 restock windows, 30m, gra",
+		"KS-4 64 GB 2×960GB SSD, 31.50 €: 1 restock window, 30m, gra (just above: +1.50 € over 30)",
+		"KS-6 32 GB 2×2TB HDD, price unknown: 1 restock window, waw",
+		"Price: KS-2 32 GB 2×450GB NVME: 20.99 → 18.99 €",
+		"New just above: KS-5 32 GB 2×2TB HDD, 32.00 € (+2.00 € over 30)",
+	}, "\n")
+	if title != "OVH week 48" || body != want {
+		t.Errorf("%s\n%s\nwant\n%s", title, body, want)
 	}
 }
 
-func TestGrounded(t *testing.T) {
-	st, vs, c := digestFixture()
-	d := BuildDigest(st, vs, c, nowT, zurich)
-	if !Grounded("KS-2 was in stock 2 times; price 20.99 → 18.99.", d) {
-		t.Error("grounded text refused")
+func TestMessageCut(t *testing.T) {
+	d := Digest{Week: "48"}
+	const n = 40
+	for i := range n {
+		d.Servers = append(d.Servers, Server{Name: fmt.Sprintf("KS-%d", i), Config: "32 GB 2×450GB NVME", Price: "18.99 €",
+			Windows: 2, Stays: "20m–40m", DCs: []string{"gra"}})
 	}
-	if Grounded("KS-2 was in stock 3 times.", d) {
-		t.Error("invented figure passed")
+	_, body := Message(d)
+	if c := utf8.RuneCountInString(body); c > maxDigest {
+		t.Errorf("%d characters", c)
 	}
-	if Grounded(strings.Repeat("x", maxDigest+1), d) {
-		t.Error("too long passed")
+	lines := strings.Split(body, "\n")
+	kept := len(lines) - 1
+	if kept < 1 || lines[kept] != fmt.Sprintf("… and %d more", n-kept) {
+		t.Fatalf("%d lines, last %q", len(lines), lines[kept])
 	}
-}
-
-func TestWords(t *testing.T) {
-	st, vs, c := digestFixture()
-	d := BuildDigest(st, vs, c, nowT, zurich)
-	s, _ := service(t, `{"text":"KS-2 was in stock 2 times this week."}`)
-	if _, body := s.Words(context.Background(), d); body != "KS-2 was in stock 2 times this week." {
-		t.Errorf("grounded words replaced: %q", body)
-	}
-	s, _ = service(t, `{"text":"KS-2 was in stock 7 times."}`)
-	if _, body := s.Words(context.Background(), d); body != Plain(d) {
-		t.Errorf("invented figure not replaced by the plain list: %q", body)
-	}
-	s, _ = service(t, "no JSON")
-	if _, body := s.Words(context.Background(), d); body != Plain(d) {
-		t.Errorf("failed call not replaced by the plain list: %q", body)
-	}
-}
-
-func TestWish(t *testing.T) {
-	s, _ := service(t, `{"name":"nvme box","ram_min_gb":64,"ram_max_gb":0,"disk":"NVMe","disk_min_tb":0,"cpu":"",`+
-		`"price_max_eur":30,"cpu_min_pct":-10,"unclear":["quiet"]}`)
-	w, unclear, err := s.Wish(context.Background(), "nvme, 64 GB, unter 30 €, höchstens 10 % langsamer, leise", "Intel Xeon E3-1230 v6")
-	if err != nil || w.RAMMin != 64 || w.Disk != "nvme" || w.PriceMax != 30 || w.CPUMinPct == nil || *w.CPUMinPct != -10 ||
-		len(unclear) != 1 {
-		t.Fatalf("wish %+v %v %v", w, unclear, err)
-	}
-	s, _ = service(t, `{"name":"","ram_min_gb":0,"ram_max_gb":0,"disk":"","disk_min_tb":0,"cpu":"","price_max_eur":0,`+
-		`"cpu_min_pct":null,"unclear":["fast"]}`)
-	if _, _, err := s.Wish(context.Background(), "something fast", ""); err == nil {
-		t.Error("empty wish passed")
+	for i, l := range lines[:kept] {
+		if want := fmt.Sprintf("KS-%d 32 GB 2×450GB NVME, 18.99 €: 2 restock windows, 20m–40m, gra", i); l != want {
+			t.Errorf("line %q, want %q", l, want)
+		}
 	}
 }

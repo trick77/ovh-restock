@@ -15,10 +15,9 @@ import (
 	"time"
 
 	"github.com/trick77/ship/kit/waittest"
-	"github.com/trick77/toolkit/llmwire"
-	"github.com/trick77/toolkit/llmwire/llmwiretest"
 	"github.com/trick77/toolkit/notify"
 
+	"github.com/trick77/ovh-restock/internal/digest"
 	"github.com/trick77/ovh-restock/internal/ovh"
 	"github.com/trick77/ovh-restock/internal/store"
 	"github.com/trick77/ovh-restock/internal/watch"
@@ -114,7 +113,6 @@ func dirs(t *testing.T, config string) (data, conf string) {
 		t.Fatal(err)
 	}
 	t.Setenv("BACKEND_DATA_DIR", data)
-	t.Setenv("BACKEND_LLM_MODEL", "") // no model in these tests, whatever the shell has
 	t.Setenv("BACKEND_CONF_DIR", conf)
 	return data, conf
 }
@@ -124,6 +122,14 @@ func TestServePushesOnce(t *testing.T) {
 	h, url := newHook(t)
 	t.Setenv("BACKEND_NOTIFY_URLS", url)
 	data, _ := dirs(t, `{"datacenters":["gra","rbx"],"want":[{"ram_max_gb":32,"disk":"nvme","price_max_eur":20}]}`)
+	db, err := store.Open(t.Context(), data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.Save(t.Context(), watch.State{}, noDigest()); err != nil {
+		t.Fatal(err)
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -133,11 +139,6 @@ func TestServePushesOnce(t *testing.T) {
 	h.waitFor(t, "Test push, sent at every start")
 	// The hook has the body before serve has the answer: a cancel in between counts the test push as not taken, and
 	// the restart below would send it again.
-	db, err := store.Open(t.Context(), data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
 	marked := func(url string) bool {
 		took, err := db.Hello(t.Context())
 		if err != nil {
@@ -161,9 +162,8 @@ func TestServePushesOnce(t *testing.T) {
 		t.Errorf("body %q", body)
 	}
 	s := load(t, data)
-	const ks2 = "24sk202.ram-32g-ecc-2133.softraid-2x450nvme"
 	if len(s.Notified) != 1 || len(s.Events) != 1 || s.Events[0].Delivery != watch.Sent ||
-		len(s.Events[0].Items) != 1 || len(s.Spans[ks2]["gra"]) != 1 {
+		len(s.Events[0].Items) != 1 || len(s.Spans[ks2FQN]["gra"]) != 1 {
 		t.Fatalf("state %+v", s)
 	}
 
@@ -224,7 +224,11 @@ func load(t *testing.T, data string) watch.State {
 	return s
 }
 
-// pollWatcher is a watcher on the fixtures with a 32 GB wish in gra.
+// noDigest is a state whose last digest is in the future: no poll makes one by itself, a run across Sunday 18:00
+// neither.
+func noDigest() watch.State { return watch.State{DigestAt: time.Now().Add(time.Hour)} }
+
+// pollWatcher is a watcher on the fixtures with a 32 GB wish in gra, no digest due.
 func pollWatcher(t *testing.T, channels *notify.Channels) *watcher {
 	t.Helper()
 	db, err := store.Open(t.Context(), t.TempDir())
@@ -234,8 +238,9 @@ func pollWatcher(t *testing.T, channels *notify.Channels) *watcher {
 	t.Cleanup(func() { _ = db.Close() })
 	client := ovh.NewClient()
 	client.Base = fakeOVH(t).URL
+	state := noDigest()
 	return &watcher{cfg: watch.Config{Datacenters: []string{"gra"}, Interval: watch.Duration(time.Minute),
-		Want: []watch.Want{{RAMMax: 32}}}, client: client, channels: channels, db: db}
+		Want: []watch.Want{{RAMMax: 32}}}, client: client, channels: channels, db: db, state: state, saved: state}
 }
 
 func TestPollWithoutChannel(t *testing.T) {
@@ -249,26 +254,14 @@ func TestPollWithoutChannel(t *testing.T) {
 	}
 }
 
-// The model is asked for the digest alone: stock changes cost no call.
-func TestPollAsksModelForDigestOnly(t *testing.T) {
-	srv := llmwiretest.NewServer(t)
-	srv.SetReply(`{"text":"KS-2 was back in stock."}`)
-	before := llmCfg
-	llmCfg = llmwire.Config{Registry: llmwiretest.Registry(), Lookup: srv.Lookup}
-	t.Cleanup(func() { llmCfg = before })
-	t.Setenv("BACKEND_LLM_MODEL", llmwiretest.ChatModel)
-	t.Setenv("BACKEND_LLM_DAILY_CALLS", "")
+const (
+	ks2FQN    = "24sk202.ram-32g-ecc-2133.softraid-2x450nvme"
+	ks2Digest = "KS-2 32 GB 2×450GB NVME, 18.99 €: 1 restock window, " // the stay and the DC follow
+)
 
-	w := pollWatcher(t, nil)
-	var err error
-	if w.predict, err = llmFromEnv(); err != nil {
-		t.Fatal(err)
-	}
-	if !w.predict.Configured() {
-		t.Fatal("the fake model isn't configured")
-	}
-	// Last digest in the future: its slot can't come up between two polls, whenever the test runs.
-	w.state.DigestAt = time.Now().Add(time.Hour)
+// restocked polls w sold out, in stock and sold out again: one restock, no digest.
+func restocked(t *testing.T, w *watcher) {
+	t.Helper()
 	var soldOut atomic.Bool
 	up := fakeOVH(t).Config.Handler
 	ovhSrv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
@@ -290,23 +283,91 @@ func TestPollAsksModelForDigestOnly(t *testing.T) {
 			t.Fatal(w.pollErr)
 		}
 	}
-	const ks2 = "24sk202.ram-32g-ecc-2133.softraid-2x450nvme"
-	if c := w.state.Changes(func(fqn string) bool { return fqn == ks2 }); len(c) != 2 {
+	if e := w.state.Events; len(e) != 1 || e[0].Kind != watch.KindRestock {
+		t.Fatalf("events %+v, want the restock alone", e)
+	}
+}
+
+// oneDigest polls twice: the first poll makes and pushes the digest with KS-2's one restock, the second none.
+func oneDigest(t *testing.T, w *watcher, h *hook) {
+	t.Helper()
+	w.poll(t.Context())
+	var body string
+	for _, e := range w.state.Events {
+		if e.Kind == watch.KindDigest {
+			body = e.Body
+			if e.Delivery != watch.Sent {
+				t.Errorf("delivery %q", e.Delivery)
+			}
+		}
+	}
+	line, _, _ := strings.Cut(body, "\n")
+	if len(w.state.Events) != 2 || !strings.HasPrefix(line, ks2Digest) || !strings.HasSuffix(line, ", gra") {
+		t.Fatalf("events %+v, want the restock and one digest", w.state.Events)
+	}
+	h.waitFor(t, ks2Digest)
+
+	made := w.state.DigestAt
+	w.poll(t.Context())
+	if digest.Due(w.state.PolledAt, made, time.Local) {
+		t.Skip("Sunday 18:00 came between the two polls: the second digest is right")
+	}
+	// Counted by the pushes: a second digest within the same second replaces the first one's event.
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n := 0
+	for _, b := range h.bodies {
+		if strings.Contains(b, ks2Digest) {
+			n++
+		}
+	}
+	if n != 1 || len(w.state.Events) != 2 {
+		t.Errorf("%d digests pushed, events %+v", n, w.state.Events)
+	}
+}
+
+func hookWatcher(t *testing.T) (*watcher, *hook) {
+	t.Helper()
+	h, url := newHook(t)
+	channels, err := notify.NewChannels([]string{url})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pollWatcher(t, channels), h
+}
+
+func TestPollDigestNow(t *testing.T) {
+	w, h := hookWatcher(t)
+	restocked(t, w)
+	if c := w.state.Changes(func(fqn string) bool { return fqn == ks2FQN }); len(c) != 2 {
 		t.Fatalf("changes %+v, want an arrival and a departure", c)
 	}
-	if n := len(srv.Requests()); n != 0 {
-		t.Errorf("%d model requests for stock changes", n)
-	}
-
 	w.digestNow = true
-	w.poll(t.Context())
-	if e := w.state.Events; len(e) != 2 || e[0].Kind != watch.KindDigest || e[0].Body != "KS-2 was back in stock." {
-		t.Errorf("events %+v", e)
+	oneDigest(t, w, h)
+}
+
+func TestPollDigestScheduled(t *testing.T) {
+	w, h := hookWatcher(t)
+	restocked(t, w)
+	// Every 8 days hold a Sunday 18:00.
+	w.state.Since = time.Now().AddDate(0, 0, -8)
+	w.state.DigestAt = w.state.Since
+	oneDigest(t, w, h)
+}
+
+// An install that never made a digest and has weeks of history gets one, over the last 7 days alone.
+func TestPollFirstDigest(t *testing.T) {
+	w, h := hookWatcher(t)
+	ago := func(days int) time.Time { return time.Now().AddDate(0, 0, -days).UTC().Truncate(time.Second) }
+	w.state.Since, w.state.AllSince, w.state.PolledAt = ago(21), ago(21), ago(9)
+	w.state.Polled = []watch.Span{{From: ago(21), To: ago(9)}}
+	w.state.Spans = map[string]map[string][]watch.Span{ks2FQN: {"gra": {{From: ago(12), To: ago(10), Gone: ago(10)}}}}
+	restocked(t, w)
+	if n := len(w.state.Windows(ks2FQN)); n != 2 {
+		t.Fatalf("%d restocks in the history, want the old one and the week's", n)
 	}
-	w.poll(t.Context())
-	if n := len(srv.Requests()); n != 1 {
-		t.Errorf("%d model requests, want the digest's alone", n)
-	}
+	w.state.DigestAt = time.Time{}
+	oneDigest(t, w, h)
 }
 
 func TestRetryOnSameEvent(t *testing.T) {

@@ -23,9 +23,8 @@ The screenshot shows sample data.
 - **History.** 30 or 7 days per server and datacenter, with a line of counted facts per server (restocks in the
   view, median stay, last seen), stock changes, price changes, and the servers just above a wish (one rule missed
   narrowly). Every server's stock and price is recorded, wanted or not, so a new wish starts with its history.
-- **Weekly digest and `-wish` (optional).** With an LLM configured, a Sunday digest sums up the week: stock windows,
-  stays, price changes, new servers just above a wish. The code collects the figures, the model only words them; a
-  figure it invents falls back to the plain list. `-wish` turns a wish in plain words into a config block.
+- **Weekly digest.** Every Sunday at 18:00 a push sums up the week: stock windows, stays, price changes, new servers
+  just above a wish. A week without news sends nothing.
 - **One container**, SQLite in `data/app.db` (only changes are written), no login: the page is read-only.
 
 ## Setup
@@ -75,8 +74,7 @@ A wish takes a server when every rule it sets holds; any wish taking it is enoug
 | `price_max_eur` | monthly price in EUR, net of VAT, from the FR catalog |
 
 Unknown keys are refused, so a typo can't widen a wish; a `plans` entry no watched server has is flagged red on the
-page. The page shows each server's code beside its name. `-wish "nvme, 64 GB, under 30 €"` writes a block for you
-(needs the LLM).
+page. The page shows each server's code beside its name.
 
 ## Upgrading from 0.3
 

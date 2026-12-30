@@ -7,18 +7,15 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
 	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -28,11 +25,10 @@ import (
 	"github.com/trick77/ship/kit/run"
 	"github.com/trick77/ship/kit/sse"
 	"github.com/trick77/ship/kit/version"
-	"github.com/trick77/toolkit/llmwire"
 	"github.com/trick77/toolkit/notify"
 
+	"github.com/trick77/ovh-restock/internal/digest"
 	"github.com/trick77/ovh-restock/internal/ovh"
-	"github.com/trick77/ovh-restock/internal/predict"
 	"github.com/trick77/ovh-restock/internal/store"
 	"github.com/trick77/ovh-restock/internal/watch"
 
@@ -49,24 +45,18 @@ const catalogRetry = 10 * time.Minute
 func main() {
 	notifyTest := flag.Bool("notify-test", false, "send a test push to every BACKEND_NOTIFY_URLS channel and exit")
 	healthcheck := flag.Bool("healthcheck", false, "probe the running server's /healthz and exit (container healthcheck)")
-	wish := flag.String("wish", "", "turn a wish in plain words into a want block for config.json (needs BACKEND_LLM_MODEL) and exit")
 	digestNow := flag.Bool("digest-now", false, "send the weekly digest on the first poll instead of Sunday 18:00")
 	flag.Parse()
 	addr := cmp.Or(os.Getenv("BACKEND_ADDR"), ":8080")
 	if *healthcheck {
 		os.Exit(httpx.Healthcheck(httpx.LocalURL(addr, "/healthz")))
 	}
-	if err := setupLog(os.Stderr, *wish != "" || *notifyTest); err != nil {
+	if err := setupLog(os.Stderr, *notifyTest); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 	ctx, stop := run.Context(context.Background())
-	var err error
-	if *wish != "" {
-		err = wishCmd(ctx, *wish)
-	} else {
-		err = serve(ctx, addr, *notifyTest, *digestNow)
-	}
+	err := serve(ctx, addr, *notifyTest, *digestNow)
 	stop()
 	if err != nil {
 		slog.Error("exit", logging.Err(err))
@@ -74,8 +64,8 @@ func main() {
 	}
 }
 
-// setupLog makes slog write to w: ECS, the service's lines are collected, or text where -wish and -notify-test answer
-// a person.
+// setupLog makes slog write to w: ECS, the service's lines are collected, or text where -notify-test answers a
+// person.
 func setupLog(w io.Writer, person bool) error {
 	format := logging.ECS
 	if person {
@@ -87,59 +77,6 @@ func setupLog(w io.Writer, person bool) error {
 
 // apiBase is the OVH API; the tests point it at a fake.
 var apiBase = ovh.API
-
-// llmFromEnv is the optional model: BACKEND_LLM_MODEL plus llmwire's LLMWIRE_<PROVIDER>_API_KEY. llmCfg is what
-// the tests swap for a fake.
-var llmCfg = llmwire.Config{}
-
-func llmFromEnv() (*predict.Service, error) {
-	model := os.Getenv("BACKEND_LLM_MODEL")
-	client, err := predict.FromEnv(model, llmCfg)
-	if err != nil {
-		return nil, fmt.Errorf("BACKEND_LLM_MODEL %s: %w", model, err)
-	}
-	daily := 100
-	if s := os.Getenv("BACKEND_LLM_DAILY_CALLS"); s != "" {
-		if daily, err = strconv.Atoi(s); err != nil || daily < 0 {
-			return nil, fmt.Errorf("BACKEND_LLM_DAILY_CALLS %q", s)
-		}
-	}
-	if client == nil {
-		slog.Info("no LLM, digest and -wish are off", "model", model)
-	}
-	return predict.New(predict.Options{Client: client, Model: model, DailyCalls: daily, Loc: time.Local})
-}
-
-// wishCmd prints the want block for a wish in plain words.
-func wishCmd(ctx context.Context, text string) error {
-	confDir := cmp.Or(os.Getenv("BACKEND_CONF_DIR"), "conf")
-	ref := ""
-	// The reference CPU, for cpu_min_pct. No config is fine; a broken one is named, not silently dropped.
-	cfg, err := watch.LoadConfig(filepath.Join(confDir, "config.json"))
-	switch {
-	case err == nil:
-		ref = cfg.ReferenceCPU
-	case !errors.Is(err, fs.ErrNotExist):
-		return err
-	}
-	svc, err := llmFromEnv()
-	if err != nil {
-		return err
-	}
-	if !svc.Configured() {
-		return errors.New("-wish needs BACKEND_LLM_MODEL and its LLMWIRE_<PROVIDER>_API_KEY")
-	}
-	want, unclear, err := svc.Wish(ctx, text, ref)
-	if err != nil {
-		return err
-	}
-	b, _ := json.MarshalIndent(want, "", "  ")
-	fmt.Println(string(b))
-	for _, u := range unclear {
-		fmt.Fprintln(os.Stderr, "not a criterion here:", u)
-	}
-	return nil
-}
 
 func serve(ctx context.Context, addr string, notifyTest, digestNow bool) error {
 	dataDir := cmp.Or(os.Getenv("BACKEND_DATA_DIR"), "data")
@@ -189,18 +126,13 @@ func serve(ctx context.Context, addr string, notifyTest, digestNow bool) error {
 		slog.Warn("nothing is pushed, restocks are kept as events on the page", "reason", noChannel)
 	}
 
-	svc, err := llmFromEnv()
-	if err != nil {
-		return err
-	}
-
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 
 	client := ovh.NewClient()
 	client.Base = apiBase
 	w := &watcher{cfg: cfg, client: client, channels: channels, off: off, state: state, saved: state, db: db,
-		predict: svc, digestNow: digestNow, hub: newHub()}
+		digestNow: digestNow, hub: newHub()}
 	var wg sync.WaitGroup
 	if channels != nil {
 		// Beside the poll: a channel that hangs holds no restock push back.
@@ -238,8 +170,7 @@ type watcher struct {
 
 	catalog      *ovh.Catalog
 	catalogAt    time.Time
-	catalogTried time.Time // last refresh attempt, failed or not
-	predict      *predict.Service
+	catalogTried time.Time       // last refresh attempt, failed or not
 	digestNow    bool            // -digest-now: make the digest on the first poll with a catalog
 	hub          *sse.Hub[int64] // the page's live update; nil: no /events
 	plansChecked bool            // wishes' unknown plans logged, after the first catalog
@@ -340,17 +271,14 @@ func (w *watcher) poll(ctx context.Context) {
 	}
 	next := state.Next(cur)
 	// The weekly digest, Sunday 18:00, kept as an event with or without a channel. The state is saved first, this
-	// poll's restock and the digest marked made: a crash while the model words it loses this week's digest rather
-	// than sending a restock or the digest twice. Worded in the poll: one call a week, up to 2 minutes, within the
-	// gap slack.
-	if w.predict.Configured() && (w.digestNow || predict.DigestDue(now, watch.Later(next.DigestAt, next.Since), time.Local)) {
+	// poll's restock and the digest marked made: a crash between sending and saving must not send a restock or the
+	// digest twice. It loses this week's digest instead.
+	if w.digestNow || digest.Due(now, watch.Later(next.DigestAt, next.Since), time.Local) {
 		w.digestNow = false
 		next.DigestAt = now
 		w.save(ctx, next)
-		if d := predict.BuildDigest(next, vs, w.cfg, now, time.Local); !d.Empty() {
-			dctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-			title, body := w.predict.Words(dctx, d)
-			cancel()
+		if d := digest.Build(next, vs, w.cfg, now, time.Local); !d.Empty() {
+			title, body := digest.Message(d)
 			delivery, _ := w.deliver(title, body, notify.Normal)
 			next = next.AddEvent(watch.Event{At: now, Kind: watch.KindDigest, Title: title, Body: body, Delivery: delivery})
 		}
