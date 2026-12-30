@@ -288,7 +288,19 @@ func restocked(t *testing.T, w *watcher) {
 	}
 }
 
-// oneDigest polls twice: the first poll makes and pushes the digest with KS-2's one restock, the second none.
+// pricedSinceStart dates every price to the start of tracking: with only Since moved back, each server just above the
+// wish is new this week, and their lines push KS-2's out of the digest.
+func pricedSinceStart(w *watcher) {
+	prices := map[string][]watch.Price{} // the saved state holds the old map
+	for fqn, ps := range w.state.Prices {
+		p := ps[len(ps)-1]
+		p.At = w.state.Since
+		prices[fqn] = []watch.Price{p}
+	}
+	w.state.Prices = prices
+}
+
+// oneDigest polls twice:the first poll makes and pushes the digest with KS-2's one restock, the second none.
 func oneDigest(t *testing.T, w *watcher, h *hook) {
 	t.Helper()
 	w.poll(t.Context())
@@ -352,6 +364,7 @@ func TestPollDigestScheduled(t *testing.T) {
 	// Every 8 days hold a Sunday 18:00.
 	w.state.Since = time.Now().AddDate(0, 0, -8)
 	w.state.DigestAt = w.state.Since
+	pricedSinceStart(w)
 	oneDigest(t, w, h)
 }
 
@@ -367,6 +380,7 @@ func TestPollFirstDigest(t *testing.T) {
 		t.Fatalf("%d restocks in the history, want the old one and the week's", n)
 	}
 	w.state.DigestAt = time.Time{}
+	pricedSinceStart(w)
 	oneDigest(t, w, h)
 }
 
